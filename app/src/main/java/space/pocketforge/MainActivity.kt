@@ -28,6 +28,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import space.pocketforge.ai.AnthropicMessagesClient
 import space.pocketforge.ai.ChatTurn
 import space.pocketforge.ai.OpenAiCompatibleClient
 import space.pocketforge.data.AppPreferences
@@ -54,11 +55,13 @@ private fun PocketForgeApp() {
     val preferences = remember { AppPreferences(context) }
     val secretStore = remember { EncryptedSecretStore(context) }
     val client = remember { OpenAiCompatibleClient() }
+    val anthropicClient = remember { AnthropicMessagesClient() }
     val scope = rememberCoroutineScope()
 
     var showSettings by remember { mutableStateOf(false) }
     var baseUrl by remember { mutableStateOf(preferences.baseUrl) }
     var modelId by remember { mutableStateOf(preferences.modelId) }
+    var protocol by remember { mutableStateOf(preferences.protocol) }
     var apiKey by remember { mutableStateOf(secretStore.readApiKey().orEmpty()) }
     var draftKey by remember { mutableStateOf(apiKey) }
     var input by remember { mutableStateOf("") }
@@ -72,11 +75,17 @@ private fun PocketForgeApp() {
             onBaseUrlChange = { baseUrl = it },
             modelId = modelId,
             onModelIdChange = { modelId = it },
+            protocol = protocol,
+            onProtocolChange = {
+                protocol = it
+                baseUrl = if (it == "anthropic") "https://api.freepay.space" else "https://api.freepay.space/v1"
+            },
             apiKey = draftKey,
             onApiKeyChange = { draftKey = it },
             onSave = {
                 preferences.baseUrl = baseUrl
                 preferences.modelId = modelId
+                preferences.protocol = protocol
                 secretStore.saveApiKey(draftKey)
                 apiKey = draftKey
                 status = "Настройки сохранены на устройстве."
@@ -152,9 +161,14 @@ private fun PocketForgeApp() {
                             status = "Модель отвечает…"
                             scope.launch {
                                 try {
-                                    client.send(baseUrl, apiKey, modelId, history) { token ->
+                                    val onToken: (String) -> Unit = { token ->
                                         val old = messages[answerIndex]
                                         messages[answerIndex] = old.copy(text = old.text + token)
+                                    }
+                                    if (protocol == "anthropic") {
+                                        anthropicClient.send(baseUrl, apiKey, modelId, history, onToken)
+                                    } else {
+                                        client.send(baseUrl, apiKey, modelId, history, onToken)
                                     }
                                     status = "Ответ получен."
                                 } catch (error: Exception) {
@@ -210,6 +224,8 @@ private fun SettingsScreen(
     onBaseUrlChange: (String) -> Unit,
     modelId: String,
     onModelIdChange: (String) -> Unit,
+    protocol: String,
+    onProtocolChange: (String) -> Unit,
     apiKey: String,
     onApiKeyChange: (String) -> Unit,
     onSave: () -> Unit,
@@ -225,12 +241,17 @@ private fun SettingsScreen(
             TextButton(onClick = onBack) { Text("Назад") }
         }
         Text("Провайдер: Freepay", style = MaterialTheme.typography.titleMedium)
+        Text("Протокол")
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            TextButton(onClick = { onProtocolChange("openai") }) { Text(if (protocol == "openai") "✓ OpenAI" else "OpenAI") }
+            TextButton(onClick = { onProtocolChange("anthropic") }) { Text(if (protocol == "anthropic") "✓ Anthropic" else "Anthropic") }
+        }
         OutlinedTextField(
             value = baseUrl,
             onValueChange = onBaseUrlChange,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Адрес API") },
-            supportingText = { Text("OpenAI API: https://api.freepay.space/v1") },
+            supportingText = { Text(if (protocol == "anthropic") "Anthropic API: https://api.freepay.space" else "OpenAI API: https://api.freepay.space/v1") },
             singleLine = true
         )
         OutlinedTextField(
