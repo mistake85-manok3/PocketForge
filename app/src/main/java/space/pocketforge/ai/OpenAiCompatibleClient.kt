@@ -62,7 +62,7 @@ class OpenAiCompatibleClient {
                     JSONObject(data).optJSONArray("choices")?.optJSONObject(0)
                         ?.optJSONObject("delta")?.optString("content").orEmpty()
                 } catch (_: Exception) { "" }
-                if (token.isNotEmpty() && token != "null") onToken(token)
+                if (token.isNotEmpty() && token != "null") withContext(Dispatchers.Main) { onToken(token) }
             }
         }
     }
