@@ -17,6 +17,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -27,9 +28,17 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.launch
+import space.pocketforge.ai.ChatTurn
+import space.pocketforge.ai.OpenAiCompatibleClient
+import space.pocketforge.data.AppPreferences
+import space.pocketforge.security.EncryptedSecretStore
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -44,22 +53,42 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-private data class ChatMessage(val text: String, val fromUser: Boolean)
+private data class ChatMessage(val role: String, val text: String)
 
 @Composable
 private fun PocketForgeApp() {
+    val context = LocalContext.current
+    val preferences = remember { AppPreferences(context) }
+    val secretStore = remember { EncryptedSecretStore(context) }
+    val client = remember { OpenAiCompatibleClient() }
+    val scope = rememberCoroutineScope()
+
     var showSettings by remember { mutableStateOf(false) }
-    var message by remember { mutableStateOf("") }
-    var apiBaseUrl by remember { mutableStateOf("https://api.freepay.space/v1") }
-    var modelId by remember { mutableStateOf("") }
+    var baseUrl by remember { mutableStateOf(preferences.baseUrl) }
+    var modelId by remember { mutableStateOf(preferences.modelId) }
+    var apiKey by remember { mutableStateOf(secretStore.readApiKey().orEmpty()) }
+    var draftKey by remember { mutableStateOf(apiKey) }
+    var input by remember { mutableStateOf("") }
+    var isSending by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Настрой подключение к Freepay, чтобы начать.") }
     val messages = remember { mutableStateListOf<ChatMessage>() }
 
     if (showSettings) {
         SettingsScreen(
-            baseUrl = apiBaseUrl,
-            onBaseUrlChange = { apiBaseUrl = it },
+            baseUrl = baseUrl,
+            onBaseUrlChange = { baseUrl = it },
             modelId = modelId,
             onModelIdChange = { modelId = it },
+            apiKey = draftKey,
+            onApiKeyChange = { draftKey = it },
+            onSave = {
+                preferences.baseUrl = baseUrl
+                preferences.modelId = modelId
+                secretStore.saveApiKey(draftKey)
+                apiKey = draftKey
+                status = "Настройки сохранены на устройстве."
+                showSettings = false
+            },
             onBack = { showSettings = false }
         )
     } else {
@@ -73,22 +102,19 @@ private fun PocketForgeApp() {
             ) {
                 Column {
                     Text("PocketForge", style = MaterialTheme.typography.headlineSmall)
-                    Text("Мобильная среда разработки", style = MaterialTheme.typography.bodySmall)
+                    Text("Облачный ИИ-помощник", style = MaterialTheme.typography.bodySmall)
                 }
-                TextButton(onClick = { showSettings = true }) {
-                    Text("Настройки")
-                }
+                TextButton(onClick = { showSettings = true }) { Text("Настройки") }
             }
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
-                Text(
-                    text = if (modelId.isBlank()) "Модель не выбрана" else "Модель: $modelId",
-                    modifier = Modifier.padding(12.dp),
-                    style = MaterialTheme.typography.bodyMedium
-                )
+                Column(Modifier.padding(12.dp)) {
+                    Text(if (modelId.isBlank()) "Модель не выбрана" else "Модель: $modelId")
+                    Text(status, style = MaterialTheme.typography.bodySmall)
+                }
             }
 
             LazyColumn(
@@ -98,35 +124,65 @@ private fun PocketForgeApp() {
                 if (messages.isEmpty()) {
                     item {
                         Text(
-                            "Привет! Здесь будет чат с облачной ИИ-моделью. Сначала настрой подключение.",
+                            "Привет! Я помогу работать с твоими проектами. На первом этапе доступен облачный чат. Настрой API и отправь сообщение.",
                             style = MaterialTheme.typography.bodyLarge
                         )
                     }
                 }
-                items(messages) { chatMessage ->
-                    MessageBubble(chatMessage)
-                }
+                items(messages) { item -> MessageBubble(item) }
             }
 
             OutlinedTextField(
-                value = message,
-                onValueChange = { message = it },
+                value = input,
+                onValueChange = { input = it },
                 modifier = Modifier.fillMaxWidth(),
                 placeholder = { Text("Напиши сообщение…") },
                 minLines = 1,
-                maxLines = 5
+                maxLines = 5,
+                enabled = !isSending
             )
             Button(
                 onClick = {
-                    if (message.isNotBlank()) {
-                        messages.add(ChatMessage(message.trim(), true))
-                        messages.add(ChatMessage("Подключение к API будет реализовано следующим шагом.", false))
-                        message = ""
+                    val prompt = input.trim()
+                    if (prompt.isNotEmpty() && !isSending) {
+                        if (apiKey.isBlank() || modelId.isBlank()) {
+                            status = "Сначала укажи API-ключ и ID модели в настройках."
+                        } else if (!baseUrl.startsWith("https://")) {
+                            status = "Адрес API должен начинаться с https://."
+                        } else {
+                            input = ""
+                            messages.add(ChatMessage("user", prompt))
+                            val answerIndex = messages.size
+                            messages.add(ChatMessage("assistant", ""))
+                            val history = messages.dropLast(1).map { ChatTurn(it.role, it.text) }
+                            isSending = true
+                            status = "Модель отвечает…"
+                            scope.launch {
+                                try {
+                                    client.send(baseUrl, apiKey, modelId, history) { token ->
+                                        val old = messages[answerIndex]
+                                        messages[answerIndex] = old.copy(text = old.text + token)
+                                    }
+                                    status = "Ответ получен."
+                                } catch (error: Exception) {
+                                    val old = messages[answerIndex]
+                                    val detail = error.message?.take(500) ?: "Неизвестная ошибка."
+                                    messages[answerIndex] = old.copy(
+                                        text = if (old.text.isBlank()) "Не удалось получить ответ: $detail"
+                                        else old.text + "\n\n[Ошибка: $detail]"
+                                    )
+                                    status = "Ошибка запроса."
+                                } finally {
+                                    isSending = false
+                                }
+                            }
+                        }
                     }
                 },
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !isSending
             ) {
-                Text("Отправить")
+                if (isSending) CircularProgressIndicator() else Text("Отправить")
             }
         }
     }
@@ -136,20 +192,21 @@ private fun PocketForgeApp() {
 private fun MessageBubble(message: ChatMessage) {
     Row(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (message.fromUser) Arrangement.End else Arrangement.Start
+        horizontalArrangement = if (message.role == "user") Arrangement.End else Arrangement.Start
     ) {
         Card(
-            modifier = Modifier.fillMaxWidth(0.88f),
+            modifier = Modifier.fillMaxWidth(0.9f),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(
-                containerColor = if (message.fromUser) {
-                    MaterialTheme.colorScheme.primaryContainer
-                } else {
-                    MaterialTheme.colorScheme.surfaceVariant
-                }
+                containerColor = if (message.role == "user") MaterialTheme.colorScheme.primaryContainer
+                else MaterialTheme.colorScheme.surfaceVariant
             )
         ) {
-            Text(message.text, modifier = Modifier.padding(12.dp))
+            Text(
+                text = message.text.ifBlank { "…" },
+                modifier = Modifier.padding(12.dp),
+                style = MaterialTheme.typography.bodyMedium
+            )
         }
     }
 }
@@ -160,11 +217,11 @@ private fun SettingsScreen(
     onBaseUrlChange: (String) -> Unit,
     modelId: String,
     onModelIdChange: (String) -> Unit,
+    apiKey: String,
+    onApiKeyChange: (String) -> Unit,
+    onSave: () -> Unit,
     onBack: () -> Unit
 ) {
-    var apiKey by remember { mutableStateOf("") }
-    var protocol by remember { mutableStateOf("OpenAI API") }
-
     Column(
         modifier = Modifier.fillMaxSize().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -175,23 +232,12 @@ private fun SettingsScreen(
             TextButton(onClick = onBack) { Text("Назад") }
         }
         Text("Провайдер: Freepay", style = MaterialTheme.typography.titleMedium)
-        Text("Протокол")
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            TextButton(onClick = {
-                protocol = "OpenAI API"
-                onBaseUrlChange("https://api.freepay.space/v1")
-            }) { Text("OpenAI") }
-            TextButton(onClick = {
-                protocol = "Anthropic API"
-                onBaseUrlChange("https://api.freepay.space")
-            }) { Text("Anthropic") }
-        }
-        Text("Выбран: $protocol")
         OutlinedTextField(
             value = baseUrl,
             onValueChange = onBaseUrlChange,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Адрес API") },
+            supportingText = { Text("OpenAI API: https://api.freepay.space/v1") },
             singleLine = true
         )
         OutlinedTextField(
@@ -199,22 +245,24 @@ private fun SettingsScreen(
             onValueChange = onModelIdChange,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("ID модели") },
+            placeholder = { Text("Например, ID из кабинета Freepay") },
             singleLine = true
         )
         OutlinedTextField(
             value = apiKey,
-            onValueChange = { apiKey = it },
+            onValueChange = onApiKeyChange,
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("API-ключ") },
+            label = { Text("API-ключ Freepay") },
+            visualTransformation = PasswordVisualTransformation(),
             singleLine = true
         )
         Text(
-            "На этом раннем каркасе настройки пока не сохраняются и запросы ещё не отправляются.",
+            "Ключ хранится в зашифрованном виде с использованием Android Keystore. Не отправляй его в чат и не добавляй в исходники.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
-        Button(onClick = onBack, modifier = Modifier.fillMaxWidth()) {
-            Text("Сохранить (макет)")
+        Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) {
+            Text("Сохранить")
         }
     }
 }
