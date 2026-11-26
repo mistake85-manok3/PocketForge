@@ -1,41 +1,62 @@
 # PocketForge
 
-PocketForge — нативная Android-среда для работы с облачными ИИ-моделями над локальными проектами.
+PocketForge — самостоятельная нативная Android-среда для работы с облачными ИИ-моделями и проектами пользователя.
 
-## Цель первого этапа
+## Этап 1 — текущая реализация
 
-Подготовить основу приложения на Kotlin и Jetpack Compose: русскоязычный интерфейс, экран настроек провайдера, подключение к API и чат с потоковыми ответами. Первый приоритет — Freepay (OpenAI-совместимый и Anthropic API).
+В рабочей ветке `stage-1/implementation` подготовлен стартовый Android-проект:
+- Kotlin + Jetpack Compose, минимальный русскоязычный интерфейс.
+- Настройки Freepay: OpenAI-compatible и Anthropic Messages API.
+- Ручной ввод Base URL и ID модели.
+- Потоковый чат через SSE.
+- Шифрование API-ключа AES-GCM с ключом в Android Keystore.
+- Локальное хранение настроек подключения.
+- GitHub Actions для сборки Debug APK.
 
-## Текущий статус
-
-Репозиторий содержит начальную документацию и каркас Android-приложения. Это не готовый APK. Сборка и проверка на устройстве должны выполняться в Android Studio или Gradle-среде с установленным Android SDK.
+**Важно:** это ранний каркас. Сборка ещё должна пройти CI, а API-запросы — проверку на реальном ключе и устройстве. Поддержка загрузки списка моделей, отмены генерации и постоянной истории чатов пока не завершена. APK пока не опубликован.
 
 ## Требования
 
 - Android Studio с поддержкой Kotlin и Jetpack Compose.
 - JDK 17.
-- Android SDK 35.
-- Gradle 8.9 (wrapper следует сгенерировать командой `gradle wrapper --gradle-version 8.9`).
+- Android SDK Platform 35.
+- Gradle 8.9.
 
 ## Сборка
 
-После генерации Gradle Wrapper:
+Если Gradle установлен:
 
 ```bash
-./gradlew assembleDebug
+gradle assembleDebug
 ```
 
-Windows:
+Либо сгенерировать Gradle Wrapper:
 
+```bash
+gradle wrapper --gradle-version 8.9
+```
+
+После этого:
+
+Windows:
 ```powershell
 .\gradlew.bat assembleDebug
 ```
 
-APK появится в `app/build/outputs/apk/debug/`.
+Linux/macOS:
+```bash
+./gradlew assembleDebug
+```
 
-## Безопасность
+APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-Не добавляйте API-ключи в исходники, Git, логи, скриншоты или сообщения. Ключ вводится непосредственно в приложении и хранится с использованием Android Keystore.
+## Настройка Freepay
+
+OpenAI-compatible Base URL: `https://api.freepay.space/v1`
+
+Anthropic Base URL: `https://api.freepay.space`
+
+В приложении нужно указать API-ключ и точный ID модели из личного кабинета Freepay. Не добавляйте ключ в исходники, Git, логи или сообщения.
 
 ## Документы
 
