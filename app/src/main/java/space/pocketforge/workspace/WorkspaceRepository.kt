@@ -66,7 +66,8 @@ class WorkspaceRepository(private val context: Context) {
         val file = DocumentFile.fromSingleUri(context, fileUri)
             ?: throw IOException("Не удалось открыть файл.")
         if (!file.isFile) throw IOException("Это не файл.")
-        val parent = DocumentFile.fromTreeUri(context, parentUri)\n            ?: throw IOException("Не удалось определить папку файла.")
+        val parent = DocumentFile.fromTreeUri(context, parentUri)
+            ?: throw IOException("Не удалось определить папку файла.")
         val original = context.contentResolver.openInputStream(fileUri)?.use { it.readBytes() }
             ?: throw IOException("Не удалось прочитать исходный файл.")
         val backupDirectory = parent.findFile(".pocketforge-backups")
