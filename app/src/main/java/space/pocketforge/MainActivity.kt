@@ -34,6 +34,9 @@ import kotlinx.coroutines.launch
 import space.pocketforge.ai.AnthropicMessagesClient
 import space.pocketforge.ai.ChatTurn
 import space.pocketforge.ai.OpenAiCompatibleClient
+import space.pocketforge.ai.AvailabilityState
+import space.pocketforge.ai.ModelAvailability
+import space.pocketforge.ai.ModelAvailabilityClient
 import space.pocketforge.data.AppPreferences
 import space.pocketforge.security.EncryptedSecretStore
 import space.pocketforge.workspace.WorkspaceScreen
@@ -60,6 +63,7 @@ private fun PocketForgeApp() {
     val secretStore = remember { EncryptedSecretStore(context) }
     val client = remember { OpenAiCompatibleClient() }
     val anthropicClient = remember { AnthropicMessagesClient() }
+    val availabilityClient = remember { ModelAvailabilityClient() }
     val scope = rememberCoroutineScope()
 
     var showSettings by remember { mutableStateOf(false) }
@@ -67,6 +71,8 @@ private fun PocketForgeApp() {
     var baseUrl by remember { mutableStateOf(preferences.baseUrl) }
     var modelId by remember { mutableStateOf(preferences.modelId) }
     var protocol by remember { mutableStateOf(preferences.protocol) }
+    var availability by remember { mutableStateOf(ModelAvailability(AvailabilityState.UNKNOWN, "Проверка ещё не выполнялась.")) }
+    var isCheckingAvailability by remember { mutableStateOf(false) }
     var apiKey by remember { mutableStateOf(secretStore.readApiKey().orEmpty()) }
     var draftKey by remember { mutableStateOf(apiKey) }
     var input by remember { mutableStateOf("") }
@@ -89,6 +95,17 @@ private fun PocketForgeApp() {
             },
             apiKey = draftKey,
             onApiKeyChange = { draftKey = it },
+            availability = availability,
+            isCheckingAvailability = isCheckingAvailability,
+            onCheckAvailability = {
+                if (!isCheckingAvailability) {
+                    isCheckingAvailability = true
+                    scope.launch {
+                        availability = availabilityClient.check(baseUrl, draftKey, modelId)
+                        isCheckingAvailability = false
+                    }
+                }
+            },
             onSave = {
                 preferences.baseUrl = baseUrl
                 preferences.modelId = modelId
@@ -238,6 +255,9 @@ private fun SettingsScreen(
     onProtocolChange: (String) -> Unit,
     apiKey: String,
     onApiKeyChange: (String) -> Unit,
+    availability: ModelAvailability,
+    isCheckingAvailability: Boolean,
+    onCheckAvailability: () -> Unit,
     onSave: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -280,6 +300,15 @@ private fun SettingsScreen(
             visualTransformation = PasswordVisualTransformation(),
             singleLine = true
         )
+        val availabilityDot = when (availability.state) {
+            AvailabilityState.AVAILABLE -> "🟢"
+            AvailabilityState.UNAVAILABLE -> "🔴"
+            AvailabilityState.UNKNOWN -> "🟡"
+        }
+        Text("$availabilityDot ${availability.message}", style = MaterialTheme.typography.bodySmall)
+        Button(onClick = onCheckAvailability, modifier = Modifier.fillMaxWidth(), enabled = !isCheckingAvailability) {
+            Text(if (isCheckingAvailability) "Проверяем модель…" else "Проверить доступность модели")
+        }
         Text(
             "Ключ хранится в зашифрованном виде с использованием Android Keystore. Не отправляй его в чат и не добавляй в исходники.",
             style = MaterialTheme.typography.bodySmall,
