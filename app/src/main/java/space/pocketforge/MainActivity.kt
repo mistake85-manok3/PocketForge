@@ -204,10 +204,10 @@ private fun PocketForgeApp() {
                         val copied = if (indices.size == 1) {
                             messages[indices.first()].text
                         } else {
-                            indices.joinToString("\\n\\n") { index ->
+                            indices.joinToString("\n\n") { index ->
                                 val message = messages[index]
                                 val author = if (message.role == "user") "Пользователь" else "ИИ"
-                                "$author:\\n${message.text}"
+                                "$author:\n${message.text}"
                             }
                         }
                         clipboardManager.setText(AnnotatedString(copied))
