@@ -82,8 +82,50 @@ class AgentCoordinator(
         try { return JSONObject(trimmed) } catch (_: Exception) { }
         val start = trimmed.indexOf('{')
         val end = trimmed.lastIndexOf('}')
-        if (start < 0 || end <= start) return null
-        return try { JSONObject(trimmed.substring(start, end + 1)) } catch (_: Exception) { null }
+        if (start >= 0 && end > start) {
+            try { return JSONObject(trimmed.substring(start, end + 1)) } catch (_: Exception) { }
+        }
+
+        // Some OpenAI-compatible models return tool calls as XML instead of the
+        // JSON protocol requested in SYSTEM_PROMPT, e.g.:
+        // <tool_calls><invoke name="read_file"><parameter name="path">a.txt</parameter></invoke></tool_calls>
+        return try {
+            val parser = android.util.Xml.newPullParser()
+            parser.setInput(java.io.StringReader(trimmed))
+            var event = parser.eventType
+            var toolName: String? = null
+            val arguments = JSONObject()
+            var parameterName: String? = null
+            val parameterText = StringBuilder()
+            var insideParameter = false
+
+            while (event != org.xmlpull.v1.XmlPullParser.END_DOCUMENT) {
+                when (event) {
+                    org.xmlpull.v1.XmlPullParser.START_TAG -> when (parser.name.lowercase()) {
+                        "invoke" -> toolName = parser.getAttributeValue(null, "name")
+                        "parameter" -> {
+                            parameterName = parser.getAttributeValue(null, "name")
+                            parameterText.setLength(0)
+                            insideParameter = true
+                        }
+                    }
+                    org.xmlpull.v1.XmlPullParser.TEXT, org.xmlpull.v1.XmlPullParser.CDSECT -> {
+                        if (insideParameter) parameterText.append(parser.text)
+                    }
+                    org.xmlpull.v1.XmlPullParser.END_TAG -> if (parser.name.equals("parameter", true)) {
+                        val name = parameterName
+                        if (!name.isNullOrBlank()) arguments.put(name, parameterText.toString().trim())
+                        parameterName = null
+                        insideParameter = false
+                    }
+                }
+                event = parser.next()
+            }
+            if (toolName.isNullOrBlank()) null else JSONObject()
+                .put("type", "tool_call")
+                .put("tool", toolName)
+                .put("arguments", arguments)
+        } catch (_: Exception) { null }
     }
 
     private companion object {
