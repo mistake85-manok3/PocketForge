@@ -1,0 +1,226 @@
+package space.pocketforge.workspace
+
+import android.content.Intent
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.weight
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.Card
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.unit.dp
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+@Composable
+fun WorkspaceScreen(onBack: () -> Unit) {
+    val context = LocalContext.current
+    val repository = remember { WorkspaceRepository(context) }
+    val preferences = remember { context.getSharedPreferences("workspace_preferences", 0) }
+    val scope = rememberCoroutineScope()
+    val directoryStack = remember { mutableStateListOf<Uri>() }
+    var entries by remember { mutableStateOf<List<WorkspaceEntry>>(emptyList()) }
+    var rootUri by remember { mutableStateOf(preferences.getString("root_uri", null)?.let(Uri::parse)) }
+    var currentDirectory by remember { mutableStateOf<Uri?>(rootUri) }
+    var selectedFile by remember { mutableStateOf<Uri?>(null) }
+    var editorParent by remember { mutableStateOf<Uri?>(null) }
+    var editorName by remember { mutableStateOf("") }
+    var editorText by remember { mutableStateOf("") }
+    var isLoading by remember { mutableStateOf(false) }
+    var status by remember { mutableStateOf("Выбери папку проекта на устройстве.") }
+    var showCreateDialog by remember { mutableStateOf(false) }
+    var newFileName by remember { mutableStateOf("Новый файл.txt") }
+
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            try {
+                context.contentResolver.takePersistableUriPermission(
+                    uri, Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+                )
+                preferences.edit().putString("root_uri", uri.toString()).apply()
+                rootUri = uri
+                currentDirectory = uri
+                directoryStack.clear()
+                directoryStack.add(uri)
+                selectedFile = null
+                status = "Папка проекта подключена."
+            } catch (error: Exception) {
+                status = "Не удалось получить доступ к папке: ${error.message ?: "ошибка"}"
+            }
+        }
+    }
+
+    fun refresh(uri: Uri) {
+        scope.launch {
+            isLoading = true
+            try {
+                entries = withContext(Dispatchers.IO) { repository.list(uri) }
+                currentDirectory = uri
+                status = "Элементов: ${entries.size}"
+            } catch (error: Exception) {
+                status = error.message ?: "Не удалось прочитать папку."
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
+    LaunchedEffect(rootUri) {
+        if (rootUri != null && directoryStack.isEmpty()) {
+            directoryStack.add(rootUri!!)
+            refresh(rootUri!!)
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Проект", style = MaterialTheme.typography.headlineSmall)
+            TextButton(onClick = onBack) { Text("К чату") }
+        }
+
+        if (selectedFile == null) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Button(onClick = { folderPicker.launch(rootUri) }) { Text(if (rootUri == null) "Выбрать папку" else "Сменить папку") }
+                if (currentDirectory != null) {
+                    TextButton(onClick = { showCreateDialog = true }) { Text("Новый файл") }
+                }
+            }
+            Text(status, style = MaterialTheme.typography.bodySmall)
+            if (directoryStack.size > 1) {
+                TextButton(onClick = {
+                    directoryStack.removeAt(directoryStack.lastIndex)
+                    refresh(directoryStack.last())
+                }) { Text("← На уровень выше") }
+            }
+            if (isLoading) {
+                CircularProgressIndicator()
+            } else if (rootUri == null) {
+                Text("Выбери папку, к которой PocketForge получит доступ. Разрешение можно отозвать в настройках Android.")
+            } else {
+                LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    items(entries, key = { it.uri.toString() }) { entry ->
+                        Card(modifier = Modifier.fillMaxWidth().clickable {
+                            if (entry.isDirectory) {
+                                directoryStack.add(entry.uri)
+                                refresh(entry.uri)
+                            } else {
+                                val parent = currentDirectory
+                                scope.launch {
+                                    isLoading = true
+                                    try {
+                                        editorText = withContext(Dispatchers.IO) { repository.readText(entry.uri) }
+                                        selectedFile = entry.uri
+                                        editorParent = parent
+                                        editorName = entry.name
+                                        status = "Файл открыт. Перед сохранением будет создана резервная копия."
+                                    } catch (error: Exception) {
+                                        status = error.message ?: "Не удалось открыть файл."
+                                    } finally {
+                                        isLoading = false
+                                    }
+                                }
+                            }
+                        }) {
+                            Column(Modifier.padding(12.dp)) {
+                                Text((if (entry.isDirectory) "📁 " else "📄 ") + entry.name)
+                                if (!entry.isDirectory) Text("${entry.size} байт", style = MaterialTheme.typography.bodySmall)
+                            }
+                        }
+                    }
+                }
+            }
+        } else {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                Text(editorName, style = MaterialTheme.typography.titleMedium)
+                TextButton(onClick = { selectedFile = null; currentDirectory?.let(::refresh) }) { Text("Закрыть") }
+            }
+            Text("Изменения сохраняются в исходный файл. Перед записью создаётся копия в .pocketforge-backups.", style = MaterialTheme.typography.bodySmall)
+            OutlinedTextField(
+                value = editorText,
+                onValueChange = { editorText = it },
+                modifier = Modifier.weight(1f).fillMaxWidth(),
+                label = { Text("Содержимое файла") },
+                minLines = 8
+            )
+            Button(
+                onClick = {
+                    val file = selectedFile
+                    val parent = editorParent
+                    if (file != null && parent != null) {
+                        scope.launch {
+                            isLoading = true
+                            try {
+                                withContext(Dispatchers.IO) { repository.writeTextWithBackup(file, parent, editorText) }
+                                status = "Файл сохранён. Резервная копия создана."
+                            } catch (error: Exception) {
+                                status = error.message ?: "Не удалось сохранить файл."
+                            } finally {
+                                isLoading = false
+                            }
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth(),
+                enabled = !isLoading
+            ) { Text(if (isLoading) "Сохранение…" else "Сохранить") }
+            Text(status, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+
+    if (showCreateDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateDialog = false },
+            title = { Text("Создать файл") },
+            text = {
+                OutlinedTextField(value = newFileName, onValueChange = { newFileName = it }, label = { Text("Имя файла") }, singleLine = true)
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val directory = currentDirectory
+                    if (directory != null) {
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { repository.createTextFile(directory, newFileName) }
+                                showCreateDialog = false
+                                status = "Файл создан."
+                                refresh(directory)
+                            } catch (error: Exception) {
+                                status = error.message ?: "Не удалось создать файл."
+                            }
+                        }
+                    }
+                }) { Text("Создать") }
+            },
+            dismissButton = { TextButton(onClick = { showCreateDialog = false }) { Text("Отмена") } }
+        )
+    }
+}
