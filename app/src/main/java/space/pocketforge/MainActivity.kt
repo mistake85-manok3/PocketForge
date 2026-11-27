@@ -74,7 +74,9 @@ private fun PocketForgeApp() {
     var status by remember { mutableStateOf("Настрой подключение к Freepay, чтобы начать.") }
     val messages = remember { mutableStateListOf<ChatMessage>() }
 
-    if (showWorkspace) {\n        WorkspaceScreen(onBack = { showWorkspace = false })\n    } else if (showSettings) {
+    if (showWorkspace) {
+        WorkspaceScreen(onBack = { showWorkspace = false })
+    } else if (showSettings) {
         SettingsScreen(
             baseUrl = baseUrl,
             onBaseUrlChange = { baseUrl = it },
@@ -111,7 +113,10 @@ private fun PocketForgeApp() {
                     Text("PocketForge", style = MaterialTheme.typography.headlineSmall)
                     Text("Облачный ИИ-помощник", style = MaterialTheme.typography.bodySmall)
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {\n                    TextButton(onClick = { showWorkspace = true }) { Text("Проект") }\n                    TextButton(onClick = { showSettings = true }) { Text("Настройки") }\n                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { showWorkspace = true }) { Text("Проект") }
+                    TextButton(onClick = { showSettings = true }) { Text("Настройки") }
+                }
             }
 
             Card(
@@ -181,7 +186,9 @@ private fun PocketForgeApp() {
                                     val detail = error.message?.take(500) ?: "Неизвестная ошибка."
                                     messages[answerIndex] = old.copy(
                                         text = if (old.text.isBlank()) "Не удалось получить ответ: $detail"
-                                        else old.text + "\n\n[Ошибка: $detail]"
+                                        else old.text + "
+
+[Ошибка: $detail]"
                                     )
                                     status = "Ошибка запроса."
                                 } finally {
