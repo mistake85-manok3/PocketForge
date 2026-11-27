@@ -132,7 +132,7 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
         val total = matches.size
         val page = matches.drop(offset).take(pageSize)
         val nextOffset = offset + page.size
-        val hasMore = nextOffset < total || scanLimitReached
+        val hasMore = nextOffset < total
         val complete = !scanLimitReached && directoriesBeyondDepth == 0 &&
             directoriesUnreadable == 0 && filesUnreadable == 0
         val result = JSONObject()
@@ -197,9 +197,9 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
         const val MAX_SEARCH_DEPTH = 12
         const val MAX_TOTAL_BYTES = 64L * 1024 * 1024
         const val MAX_TOTAL_MATCHES = 5_000
-        const val DEFAULT_PAGE_SIZE = 30
-        const val MAX_PAGE_SIZE = 50
-        const val MAX_LINE_CHARS = 500
+        const val DEFAULT_PAGE_SIZE = 20
+        const val MAX_PAGE_SIZE = 30
+        const val MAX_LINE_CHARS = 350
         val TEXT_EXTENSIONS = setOf(
             "kt", "kts", "java", "xml", "json", "md", "txt", "gradle", "properties",
             "yml", "yaml", "toml", "html", "css", "js", "ts", "tsx", "jsx", "py",
