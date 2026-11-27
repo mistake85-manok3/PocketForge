@@ -64,3 +64,12 @@ Anthropic Base URL: `https://api.freepay.space`
 - [План разработки](docs/ROADMAP.md)
 - [Безопасность](docs/SECURITY.md)
 - [Правила для ИИ-разработчика](AGENTS.md)
+
+
+## Перенос настроек и обновления
+
+- В приложении доступны экспорт и импорт настроек подключения.
+- Резервная копия включает Base URL, ID модели, протокол и API-ключ.
+- Файл резервной копии шифруется паролем пользователя (PBKDF2-HMAC-SHA256 + AES-256-GCM). Пароль не хранится в приложении; без него восстановление невозможно.
+- Для обычного обновления Android требует совпадения `applicationId` и сертификата подписи, а также более высокого `versionCode`. Сейчас `applicationId` остаётся `space.pocketforge`, версия повышена до `0.2.0` / code 2.
+- Debug APK из разных CI-запусков может иметь разные debug-сертификаты. Для обновлений без удаления нужно один раз настроить постоянный ключ подписи в GitHub Actions Secrets: `POCKETFORGE_KEYSTORE_BASE64`, `POCKETFORGE_KEYSTORE_PASSWORD`, `POCKETFORGE_KEY_ALIAS`, `POCKETFORGE_KEY_PASSWORD`. После этого CI дополнительно публикует подписанный Release APK. Не коммить keystore или пароли в репозиторий.
