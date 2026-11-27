@@ -56,6 +56,21 @@ fun WorkspaceScreen(onBack: () -> Unit) {
     var showCreateDialog by remember { mutableStateOf(false) }
     var newFileName by remember { mutableStateOf("Новый файл.txt") }
 
+    fun refresh(uri: Uri) {
+        scope.launch {
+            isLoading = true
+            try {
+                entries = withContext(Dispatchers.IO) { repository.list(uri) }
+                currentDirectory = uri
+                status = "Элементов: ${entries.size}"
+            } catch (error: Exception) {
+                status = error.message ?: "Не удалось прочитать папку."
+            } finally {
+                isLoading = false
+            }
+        }
+    }
+
     val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
         if (uri != null) {
             try {
@@ -69,23 +84,9 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                 directoryStack.add(uri)
                 selectedFile = null
                 status = "Папка проекта подключена."
+                refresh(uri)
             } catch (error: Exception) {
                 status = "Не удалось получить доступ к папке: ${error.message ?: "ошибка"}"
-            }
-        }
-    }
-
-    fun refresh(uri: Uri) {
-        scope.launch {
-            isLoading = true
-            try {
-                entries = withContext(Dispatchers.IO) { repository.list(uri) }
-                currentDirectory = uri
-                status = "Элементов: ${entries.size}"
-            } catch (error: Exception) {
-                status = error.message ?: "Не удалось прочитать папку."
-            } finally {
-                isLoading = false
             }
         }
     }
@@ -180,6 +181,8 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                             try {
                                 withContext(Dispatchers.IO) { repository.writeTextWithBackup(file, parent, editorText) }
                                 status = "Файл сохранён. Резервная копия создана."
+                                selectedFile = null
+                                currentDirectory?.let(::refresh)
                             } catch (error: Exception) {
                                 status = error.message ?: "Не удалось сохранить файл."
                             } finally {
