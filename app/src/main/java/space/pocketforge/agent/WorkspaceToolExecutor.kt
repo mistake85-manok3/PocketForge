@@ -134,7 +134,7 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
         val nextOffset = offset + page.size
         val hasMore = nextOffset < total
         val complete = !scanLimitReached && directoriesBeyondDepth == 0 &&
-            directoriesUnreadable == 0 && filesUnreadable == 0
+            directoriesUnreadable == 0 && filesUnreadable == 0 && filesSkippedLarge == 0
         val result = JSONObject()
             .put("query", query)
             .put("path", startPath)
