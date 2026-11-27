@@ -61,6 +61,7 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
         var textFilesChecked = 0
         var filesSkippedBinary = 0
         var filesSkippedLarge = 0
+        var filesNotScannedAfterLimit = 0
         var filesUnreadable = 0
         var directoriesUnreadable = 0
         var directoriesBeyondDepth = 0
@@ -94,7 +95,10 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
                     }
                 } else if (child.isFile) {
                     filesDiscovered++
-                    if (scanLimitReached) continue
+                    if (scanLimitReached) {
+                        filesNotScannedAfterLimit++
+                        continue
+                    }
                     val fileSize = child.length()
                     if (fileSize > MAX_FILE_BYTES) {
                         filesSkippedLarge++
@@ -134,9 +138,9 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
         val page = matches.drop(offset).take(pageSize)
         val nextOffset = offset + page.size
         val hasMore = nextOffset < total
-        val traversalComplete = !scanLimitReached && directoriesBeyondDepth == 0 &&
-            directoriesUnreadable == 0 && filesUnreadable == 0 && filesSkippedLarge == 0
-        val contentSearchComplete = traversalComplete
+        val traversalComplete = directoriesBeyondDepth == 0 && directoriesUnreadable == 0
+        val contentSearchComplete = traversalComplete && !scanLimitReached &&
+            filesUnreadable == 0 && filesSkippedLarge == 0
         val result = JSONObject()
             .put("query", query)
             .put("path", startPath)
@@ -154,6 +158,7 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
             .put("text_files_checked", textFilesChecked)
             .put("files_skipped_binary", filesSkippedBinary)
             .put("files_skipped_too_large", filesSkippedLarge)
+            .put("files_not_scanned_after_limit", filesNotScannedAfterLimit)
             .put("files_unreadable", filesUnreadable)
             .put("directories_unreadable", directoriesUnreadable)
             .put("directories_beyond_depth_limit", directoriesBeyondDepth)
