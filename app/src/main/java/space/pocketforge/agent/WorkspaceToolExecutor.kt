@@ -158,7 +158,7 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
     }
 
     private fun resolve(rawPath: String): DocumentFile {
-        val normalized = rawPath.trim().replace('\\\\', '/').trim('/')
+        val normalized = rawPath.trim().replace('\\', '/').trim('/')
         if (normalized.isEmpty()) return root
         val parts = normalized.split('/')
         if (parts.any { it.isBlank() || it == "." || it == ".." || it.startsWith(".") }) {
