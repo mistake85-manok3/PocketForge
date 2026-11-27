@@ -96,7 +96,7 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
         val normalized = rawPath.trim().replace('\\', '/').trim('/')
         if (normalized.isEmpty()) return root
         val parts = normalized.split('/')
-        if (parts.any { it.isBlank() || it == "." || it == ".." }) throw IOException("Некорректный путь внутри проекта.")
+        if (parts.any { it.isBlank() || it == "." || it == ".." || it.startsWith(".") }) throw IOException("Скрытые и служебные файлы недоступны агенту.")
         var current = root
         for (part in parts) {
             if (!current.isDirectory) throw IOException("Промежуточный элемент пути не является папкой.")
