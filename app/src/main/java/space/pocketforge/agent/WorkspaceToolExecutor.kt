@@ -25,7 +25,7 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
                 .map {
                     val name = it.name ?: "Без имени"
                     (if (it.isDirectory) "📁 " else "📄 ") + name +
-                        if (it.isFile) " ($" + "{it.length()} байт)" else ""
+                        if (it.isFile) " (" + it.length() + " байт)" else ""
                 }
             ToolExecutionResult(tool, path, if (items.isEmpty()) "Папка пуста." else items.joinToString("\n"))
         }
@@ -66,18 +66,18 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
                     if (visited >= MAX_SEARCH_FILES || matches.size >= MAX_MATCHES) break
                     val name = child.name ?: continue
                     if (name.startsWith(".") || name == ".pocketforge-backups") continue
-                    val path = if (relative.isEmpty()) name else "$" + "{relative}/$" + "{name}"
+                    val path = if (relative.isEmpty()) name else relative + "/" + name
                     if (name.contains(query, ignoreCase = true)) matches += "Имя: $path"
                     if (child.isDirectory) {
                         scan(child, path, depth + 1)
                     } else if (child.isFile && child.length() in 1..MAX_FILE_BYTES.toLong() && isTextCandidate(name)) {
                         visited++
                         try {
-                            val bytes = resolver.openInputStream(child.uri)?.use { it.readNBytes(MAX_FILE_BYTES + 1) } ?: byteArrayOf()
+                            val bytes = resolver.openInputStream(child.uri)?.use { readBounded(it, MAX_FILE_BYTES + 1) } ?: byteArrayOf()
                             if (bytes.size <= MAX_FILE_BYTES && bytes.none { it == 0.toByte() }) {
                                 bytes.toString(Charsets.UTF_8).lines().forEachIndexed { index, line ->
                                     if (line.contains(query, ignoreCase = true) && matches.size < MAX_MATCHES) {
-                                        matches += "$" + "{path}:$" + "{index + 1}: $" + "{line.trim().take(240)}"
+                                        matches += path + ":" + (index + 1) + ": " + line.trim().take(240)
                                     }
                                 }
                             }
@@ -86,7 +86,7 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
                 }
             }
             scan(start, startPath, 0)
-            val summary = "Проверено текстовых файлов: $visited. Найдено совпадений: $" + "{matches.size}."
+            val summary = "Проверено текстовых файлов: " + visited + ". Найдено совпадений: " + matches.size + "."
             ToolExecutionResult(tool, startPath, summary + if (matches.isEmpty()) "\nСовпадений нет." else "\n" + matches.joinToString("\n"))
         }
         else -> throw IOException("Неизвестный инструмент. Разрешены только list_files, read_file и search_files.")
@@ -103,6 +103,20 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
             current = current.findFile(part) ?: throw IOException("Путь не найден: $rawPath")
         }
         return current
+    }
+
+    private fun readBounded(input: java.io.InputStream, limit: Int): ByteArray {
+        val output = java.io.ByteArrayOutputStream()
+        val buffer = ByteArray(8192)
+        var total = 0
+        while (true) {
+            val count = input.read(buffer)
+            if (count < 0) break
+            total += count
+            if (total > limit) return output.toByteArray() + ByteArray(1)
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
     }
 
     private fun isTextCandidate(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in TEXT_EXTENSIONS
