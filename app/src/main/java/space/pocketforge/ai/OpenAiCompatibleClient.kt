@@ -66,4 +66,27 @@ class OpenAiCompatibleClient {
             }
         }
     }
+
+    suspend fun complete(baseUrl: String, apiKey: String, model: String, history: List<ChatTurn>): String =
+        withContext(Dispatchers.IO) {
+            require(baseUrl.startsWith("https://")) { "Для API требуется HTTPS." }
+            require(apiKey.isNotBlank()) { "Укажи API-ключ." }
+            require(model.isNotBlank()) { "Укажи ID модели." }
+            val messages = JSONArray()
+            history.forEach { turn -> messages.put(JSONObject().put("role", turn.role).put("content", turn.content)) }
+            val normalizedBase = baseUrl.trim().trimEnd('/')
+            val endpoint = if (normalizedBase.endsWith("/v1")) "$normalizedBase/chat/completions" else "$normalizedBase/v1/chat/completions"
+            val payload = JSONObject().put("model", model).put("messages", messages).put("stream", false)
+            val request = Request.Builder().url(endpoint).header("Authorization", "Bearer $apiKey")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())).build()
+            http.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) throw IOException("Ошибка API (" + response.code + "): " + response.body?.string().orEmpty().take(1500))
+                val body = response.body?.string() ?: throw IOException("Пустой ответ сервера.")
+                val result = JSONObject(body).optJSONArray("choices")?.optJSONObject(0)
+                    ?.optJSONObject("message")?.optString("content").orEmpty()
+                if (result.isBlank() || result == "null") throw IOException("Модель вернула пустой ответ.")
+                result
+            }
+        }
+
 }
