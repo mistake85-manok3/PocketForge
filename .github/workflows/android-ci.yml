@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main, "stage-1/**", "stage-2/**"]
+    branches: [main, "stage-1/**", "stage-2/**", "stage-3/**"]
   pull_request:
     branches: [main]
 
