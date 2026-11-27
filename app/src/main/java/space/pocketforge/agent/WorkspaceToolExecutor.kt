@@ -3,17 +3,19 @@ package space.pocketforge.agent
 import android.content.Context
 import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
+import org.json.JSONArray
+import org.json.JSONObject
 import java.io.IOException
 
 data class ToolExecutionResult(val tool: String, val path: String?, val content: String)
 
-/** Executes only three bounded read operations inside the user's selected SAF tree. */
+/** Executes bounded, read-only operations inside the user's selected SAF tree. */
 class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
     private val resolver = context.contentResolver
     private val root = DocumentFile.fromTreeUri(context, rootUri)
         ?: throw IOException("Не удалось открыть папку проекта.")
 
-    fun execute(tool: String, arguments: org.json.JSONObject): ToolExecutionResult = when (tool) {
+    fun execute(tool: String, arguments: JSONObject): ToolExecutionResult = when (tool) {
         "list_files" -> {
             val path = arguments.optString("path", "")
             val directory = resolve(path)
@@ -35,68 +37,133 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
             val file = resolve(path)
             if (!file.isFile) throw IOException("Указанный путь не является файлом.")
             if (file.length() > MAX_FILE_BYTES) throw IOException("Файл превышает лимит чтения 256 КБ.")
-            val bytes = resolver.openInputStream(file.uri)?.use { input ->
-                val output = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                var total = 0
-                while (true) {
-                    val read = input.read(buffer)
-                    if (read < 0) break
-                    total += read
-                    if (total > MAX_FILE_BYTES) throw IOException("Файл превышает лимит чтения 256 КБ.")
-                    output.write(buffer, 0, read)
-                }
-                output.toByteArray()
-            } ?: throw IOException("Не удалось прочитать файл.")
+            val bytes = resolver.openInputStream(file.uri)?.use { readBounded(it, MAX_FILE_BYTES) }
+                ?: throw IOException("Не удалось прочитать файл.")
             if (bytes.any { it == 0.toByte() }) throw IOException("Похоже, это бинарный файл; чтение пропущено.")
             ToolExecutionResult(tool, path, bytes.toString(Charsets.UTF_8).take(MAX_FILE_CHARS))
         }
-        "search_files" -> {
-            val query = arguments.optString("query", "").trim()
-            if (query.isBlank()) throw IOException("Для поиска укажи непустой запрос.")
-            val startPath = arguments.optString("path", "")
-            val start = resolve(startPath)
-            if (!start.isDirectory) throw IOException("Папка для поиска не найдена.")
-            val matches = mutableListOf<String>()
-            var visited = 0
-            fun scan(directory: DocumentFile, relative: String, depth: Int) {
-                if (depth > MAX_SEARCH_DEPTH || visited >= MAX_SEARCH_FILES || matches.size >= MAX_MATCHES) return
-                val children = try { directory.listFiles() } catch (_: Exception) { emptyArray<DocumentFile>() }
-                for (child in children) {
-                    if (visited >= MAX_SEARCH_FILES || matches.size >= MAX_MATCHES) break
-                    val name = child.name ?: continue
-                    if (name.startsWith(".") || name == ".pocketforge-backups") continue
-                    val path = if (relative.isEmpty()) name else relative + "/" + name
-                    if (name.contains(query, ignoreCase = true)) matches += "Имя: $path"
-                    if (child.isDirectory) {
-                        scan(child, path, depth + 1)
-                    } else if (child.isFile && child.length() in 1..MAX_FILE_BYTES.toLong() && isTextCandidate(name)) {
-                        visited++
-                        try {
-                            val bytes = resolver.openInputStream(child.uri)?.use { readBounded(it, MAX_FILE_BYTES + 1) } ?: byteArrayOf()
-                            if (bytes.size <= MAX_FILE_BYTES && bytes.none { it == 0.toByte() }) {
-                                bytes.toString(Charsets.UTF_8).lines().forEachIndexed { index, line ->
-                                    if (line.contains(query, ignoreCase = true) && matches.size < MAX_MATCHES) {
-                                        matches += path + ":" + (index + 1) + ": " + line.trim().take(240)
-                                    }
-                                }
-                            }
-                        } catch (_: Exception) { }
-                    }
-                }
-            }
-            scan(start, startPath, 0)
-            val summary = "Проверено текстовых файлов: " + visited + ". Найдено совпадений: " + matches.size + "."
-            ToolExecutionResult(tool, startPath, summary + if (matches.isEmpty()) "\nСовпадений нет." else "\n" + matches.joinToString("\n"))
-        }
+        "search_files" -> searchFiles(arguments)
         else -> throw IOException("Неизвестный инструмент. Разрешены только list_files, read_file и search_files.")
     }
 
+    private fun searchFiles(arguments: JSONObject): ToolExecutionResult {
+        val query = arguments.optString("query", "").trim()
+        if (query.isBlank()) throw IOException("Для поиска укажи непустой запрос.")
+        val startPath = arguments.optString("path", "")
+        val start = resolve(startPath)
+        if (!start.isDirectory) throw IOException("Папка для поиска не найдена.")
+
+        val offset = arguments.optInt("offset", 0).coerceAtLeast(0)
+        val pageSize = arguments.optInt("page_size", DEFAULT_PAGE_SIZE).coerceIn(1, MAX_PAGE_SIZE)
+        val matches = mutableListOf<String>()
+        var filesChecked = 0
+        var filesUnreadable = 0
+        var filesSkippedLarge = 0
+        var filesSkippedBinary = 0
+        var directoriesUnreadable = 0
+        var directoriesBeyondDepth = 0
+        var bytesRead = 0L
+        var scanLimitReached = false
+
+        fun scan(directory: DocumentFile, relative: String, depth: Int) {
+            if (scanLimitReached) return
+            val children = try {
+                directory.listFiles().sortedWith(
+                    compareBy<DocumentFile> { !it.isDirectory }.thenBy { it.name?.lowercase().orEmpty() }
+                )
+            } catch (_: Exception) {
+                directoriesUnreadable++
+                return
+            }
+            for (child in children) {
+                if (scanLimitReached) break
+                val name = child.name ?: continue
+                if (name.startsWith(".") || name == ".pocketforge-backups") continue
+                val path = if (relative.isEmpty()) name else "$relative/$name"
+
+                if (name.contains(query, ignoreCase = true)) matches += "Имя: $path"
+                if (matches.size >= MAX_TOTAL_MATCHES) {
+                    scanLimitReached = true
+                    break
+                }
+
+                if (child.isDirectory) {
+                    if (depth >= MAX_SEARCH_DEPTH) {
+                        directoriesBeyondDepth++
+                    } else {
+                        scan(child, path, depth + 1)
+                    }
+                } else if (child.isFile && isTextCandidate(name)) {
+                    if (child.length() > MAX_FILE_BYTES) {
+                        filesSkippedLarge++
+                        continue
+                    }
+                    if (filesChecked >= MAX_SEARCH_FILES || bytesRead >= MAX_TOTAL_BYTES) {
+                        scanLimitReached = true
+                        break
+                    }
+                    filesChecked++
+                    try {
+                        val bytes = resolver.openInputStream(child.uri)?.use { readBounded(it, MAX_FILE_BYTES) }
+                            ?: throw IOException("Поток недоступен")
+                        bytesRead += bytes.size
+                        if (bytes.any { it == 0.toByte() }) {
+                            filesSkippedBinary++
+                        } else {
+                            bytes.toString(Charsets.UTF_8).lineSequence().forEachIndexed { index, line ->
+                                if (line.contains(query, ignoreCase = true)) {
+                                    matches += "$path:${index + 1}: ${line.trim().take(MAX_LINE_CHARS)}"
+                                    if (matches.size >= MAX_TOTAL_MATCHES) {
+                                        scanLimitReached = true
+                                        return@forEachIndexed
+                                    }
+                                }
+                            }
+                        }
+                    } catch (_: Exception) {
+                        filesUnreadable++
+                    }
+                    if (bytesRead >= MAX_TOTAL_BYTES) scanLimitReached = true
+                }
+            }
+        }
+
+        scan(start, startPath, 0)
+        val total = matches.size
+        val page = matches.drop(offset).take(pageSize)
+        val nextOffset = offset + page.size
+        val hasMore = nextOffset < total || scanLimitReached
+        val complete = !scanLimitReached && directoriesBeyondDepth == 0 &&
+            directoriesUnreadable == 0 && filesUnreadable == 0
+        val result = JSONObject()
+            .put("query", query)
+            .put("path", startPath)
+            .put("offset", offset)
+            .put("page_size", pageSize)
+            .put("returned", page.size)
+            .put("matches_found_in_scan", total)
+            .put("next_offset", if (hasMore) nextOffset else JSONObject.NULL)
+            .put("has_more", hasMore)
+            .put("scan_complete", complete)
+            .put("files_checked", filesChecked)
+            .put("files_unreadable", filesUnreadable)
+            .put("files_skipped_too_large", filesSkippedLarge)
+            .put("files_skipped_binary", filesSkippedBinary)
+            .put("directories_unreadable", directoriesUnreadable)
+            .put("directories_beyond_depth_limit", directoriesBeyondDepth)
+            .put("bytes_read", bytesRead)
+            .put("scan_limit_reached", scanLimitReached)
+            .put("matches", JSONArray(page))
+        return ToolExecutionResult(tool, startPath, result.toString(2))
+    }
+
     private fun resolve(rawPath: String): DocumentFile {
-        val normalized = rawPath.trim().replace('\\', '/').trim('/')
+        val normalized = rawPath.trim().replace('\\\\', '/').trim('/')
         if (normalized.isEmpty()) return root
         val parts = normalized.split('/')
-        if (parts.any { it.isBlank() || it == "." || it == ".." || it.startsWith(".") }) throw IOException("Скрытые и служебные файлы недоступны агенту.")
+        if (parts.any { it.isBlank() || it == "." || it == ".." || it.startsWith(".") }) {
+            throw IOException("Скрытые и служебные файлы недоступны агенту.")
+        }
         var current = root
         for (part in parts) {
             if (!current.isDirectory) throw IOException("Промежуточный элемент пути не является папкой.")
@@ -113,21 +180,26 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
             val count = input.read(buffer)
             if (count < 0) break
             total += count
-            if (total > limit) return output.toByteArray() + ByteArray(1)
+            if (total > limit) throw IOException("Файл превысил лимит чтения.")
             output.write(buffer, 0, count)
         }
         return output.toByteArray()
     }
 
-    private fun isTextCandidate(name: String): Boolean = name.substringAfterLast('.', "").lowercase() in TEXT_EXTENSIONS
+    private fun isTextCandidate(name: String): Boolean =
+        name.substringAfterLast('.', "").lowercase() in TEXT_EXTENSIONS
 
     private companion object {
         const val MAX_LIST_ITEMS = 200
         const val MAX_FILE_BYTES = 256 * 1024
         const val MAX_FILE_CHARS = 120_000
-        const val MAX_SEARCH_FILES = 100
-        const val MAX_SEARCH_DEPTH = 5
-        const val MAX_MATCHES = 30
+        const val MAX_SEARCH_FILES = 1_000
+        const val MAX_SEARCH_DEPTH = 12
+        const val MAX_TOTAL_BYTES = 64L * 1024 * 1024
+        const val MAX_TOTAL_MATCHES = 5_000
+        const val DEFAULT_PAGE_SIZE = 30
+        const val MAX_PAGE_SIZE = 50
+        const val MAX_LINE_CHARS = 500
         val TEXT_EXTENSIONS = setOf(
             "kt", "kts", "java", "xml", "json", "md", "txt", "gradle", "properties",
             "yml", "yaml", "toml", "html", "css", "js", "ts", "tsx", "jsx", "py",
