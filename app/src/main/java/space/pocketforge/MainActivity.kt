@@ -20,6 +20,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
@@ -79,6 +80,14 @@ private fun PocketForgeApp() {
     var isSending by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Настрой подключение к Freepay, чтобы начать.") }
     val messages = remember { mutableStateListOf<ChatMessage>() }
+
+    LaunchedEffect(showSettings) {
+        if (showSettings && apiKey.isNotBlank() && modelId.isNotBlank() && !isCheckingAvailability) {
+            isCheckingAvailability = true
+            availability = availabilityClient.check(baseUrl, apiKey, modelId)
+            isCheckingAvailability = false
+        }
+    }
 
     if (showWorkspace) {
         WorkspaceScreen(onBack = { showWorkspace = false })
