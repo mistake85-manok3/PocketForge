@@ -49,7 +49,7 @@ class AgentCoordinator(
 
             if (step >= MAX_TOOL_CALLS) {
                 history += ChatTurn("assistant", raw)
-                history += ChatTurn("user", "Лимит вызовов инструментов достигнут. Дай итоговый ответ на основании уже полученных данных.")
+                history += ChatTurn("user", "Лимит вызовов инструментов достигнут. Подведи итог только по полученным данным. Обязательно укажи, какие страницы/запросы не удалось дочитать, если has_more=true; не утверждай, что поиск полный.")
                 val finalRaw = if (protocol == "anthropic") anthropic.complete(baseUrl, apiKey, model, history)
                     else openAi.complete(baseUrl, apiKey, model, history)
                 val finalCommand = parseCommand(finalRaw)
@@ -129,7 +129,7 @@ class AgentCoordinator(
     }
 
     private companion object {
-        const val MAX_TOOL_CALLS = 5
+        const val MAX_TOOL_CALLS = 12
         const val MAX_TOOL_RESULT_CHARS = 18_000
         val SYSTEM_PROMPT = """
 Ты — ИИ-агент внутри Android IDE PocketForge. Пользователь подключил папку проекта и просит помочь с её анализом.
@@ -142,7 +142,7 @@ class AgentCoordinator(
 Допустимые инструменты:
 - list_files: arguments.path — относительная папка проекта, пустая строка означает корень.
 - read_file: arguments.path — относительный путь к текстовому файлу.
-- search_files: arguments.query — строка поиска; arguments.path — необязательная папка, по умолчанию корень.
+- search_files: arguments.query — строка поиска; arguments.path — необязательная папка, по умолчанию корень; arguments.offset — смещение страницы (по умолчанию 0); arguments.page_size — размер страницы (по умолчанию 20, максимум 30). Инструмент возвращает JSON с matches, next_offset, has_more, scan_complete и статистикой покрытия. Если has_more=true, обязательно вызови search_files повторно с теми же query/path/page_size и offset=next_offset, пока has_more не станет false или не исчерпан лимит вызовов. Если scan_complete=false или scan_limit_reached=true, обязательно предупреди пользователя, что проверка неполная, и перечисли счётчики пропусков/ограничений. Не называй результаты полными, если scan_complete не true.
 Когда данных достаточно, ответь одним JSON-объектом:
 {"type":"final","answer":"Твой подробный ответ пользователю. Указывай точные относительные пути файлов."}
 Не используй другие инструменты. Финальный ответ всегда должен соответствовать указанному формату.
