@@ -62,11 +62,11 @@ class WorkspaceRepository(private val context: Context) {
         return created.uri
     }
 
-    fun writeTextWithBackup(fileUri: Uri, content: String) {
+    fun writeTextWithBackup(fileUri: Uri, parentUri: Uri, content: String) {
         val file = DocumentFile.fromSingleUri(context, fileUri)
             ?: throw IOException("Не удалось открыть файл.")
         if (!file.isFile) throw IOException("Это не файл.")
-        val parent = file.parentFile ?: throw IOException("Не удалось определить папку файла.")
+        val parent = DocumentFile.fromTreeUri(context, parentUri)\n            ?: throw IOException("Не удалось определить папку файла.")
         val original = context.contentResolver.openInputStream(fileUri)?.use { it.readBytes() }
             ?: throw IOException("Не удалось прочитать исходный файл.")
         val backupDirectory = parent.findFile(".pocketforge-backups")
