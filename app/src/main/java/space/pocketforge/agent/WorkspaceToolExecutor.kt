@@ -154,7 +154,7 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
             .put("bytes_read", bytesRead)
             .put("scan_limit_reached", scanLimitReached)
             .put("matches", JSONArray(page))
-        return ToolExecutionResult(tool, startPath, result.toString(2))
+        return ToolExecutionResult("search_files", startPath, result.toString(2))
     }
 
     private fun resolve(rawPath: String): DocumentFile {
