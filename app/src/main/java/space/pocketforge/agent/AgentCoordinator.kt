@@ -64,7 +64,7 @@ class AgentCoordinator(
             } catch (error: Exception) {
                 ToolExecutionResult(toolName, arguments.optString("path").ifBlank { null }, "Ошибка инструмента: ${error.message ?: "не удалось выполнить операцию"}")
             }
-            if (result.path != null && (toolName == "read_file" || toolName == "search_files")) usedFiles += result.path
+            if (result.path != null && toolName == "read_file") usedFiles += result.path
             actions += "$toolName${result.path?.let { "($it)" } ?: ""}"
             history += ChatTurn("assistant", raw)
             history += ChatTurn(
