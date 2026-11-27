@@ -4,7 +4,23 @@ plugins {
     alias(libs.plugins.kotlin.compose)
 }
 
+val releaseStorePath = System.getenv("POCKETFORGE_KEYSTORE_PATH")
+val releaseStorePassword = System.getenv("POCKETFORGE_KEYSTORE_PASSWORD")
+val releaseKeyAlias = System.getenv("POCKETFORGE_KEY_ALIAS")
+val releaseKeyPassword = System.getenv("POCKETFORGE_KEY_PASSWORD")
+
 android {
+    signingConfigs {
+        create("release") {
+            if (!releaseStorePath.isNullOrBlank()) {
+                storeFile = file(releaseStorePath)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     namespace = "space.pocketforge"
     compileSdk = 35
 
@@ -14,6 +30,18 @@ android {
         targetSdk = 35
         versionCode = 2
         versionName = "0.2.0"
+    }
+
+    buildTypes {
+        release {
+            if (!releaseStorePath.isNullOrBlank() &&
+                !releaseStorePassword.isNullOrBlank() &&
+                !releaseKeyAlias.isNullOrBlank() &&
+                !releaseKeyPassword.isNullOrBlank()
+            ) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 
     buildFeatures { compose = true }
