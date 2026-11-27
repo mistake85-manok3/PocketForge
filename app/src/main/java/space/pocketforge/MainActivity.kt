@@ -36,6 +36,7 @@ import space.pocketforge.ai.ChatTurn
 import space.pocketforge.ai.OpenAiCompatibleClient
 import space.pocketforge.data.AppPreferences
 import space.pocketforge.security.EncryptedSecretStore
+import space.pocketforge.workspace.WorkspaceScreen
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,6 +63,7 @@ private fun PocketForgeApp() {
     val scope = rememberCoroutineScope()
 
     var showSettings by remember { mutableStateOf(false) }
+    var showWorkspace by remember { mutableStateOf(false) }
     var baseUrl by remember { mutableStateOf(preferences.baseUrl) }
     var modelId by remember { mutableStateOf(preferences.modelId) }
     var protocol by remember { mutableStateOf(preferences.protocol) }
@@ -72,7 +74,7 @@ private fun PocketForgeApp() {
     var status by remember { mutableStateOf("Настрой подключение к Freepay, чтобы начать.") }
     val messages = remember { mutableStateListOf<ChatMessage>() }
 
-    if (showSettings) {
+    if (showWorkspace) {\n        WorkspaceScreen(onBack = { showWorkspace = false })\n    } else if (showSettings) {
         SettingsScreen(
             baseUrl = baseUrl,
             onBaseUrlChange = { baseUrl = it },
@@ -109,7 +111,7 @@ private fun PocketForgeApp() {
                     Text("PocketForge", style = MaterialTheme.typography.headlineSmall)
                     Text("Облачный ИИ-помощник", style = MaterialTheme.typography.bodySmall)
                 }
-                TextButton(onClick = { showSettings = true }) { Text("Настройки") }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {\n                    TextButton(onClick = { showWorkspace = true }) { Text("Проект") }\n                    TextButton(onClick = { showSettings = true }) { Text("Настройки") }\n                }
             }
 
             Card(
