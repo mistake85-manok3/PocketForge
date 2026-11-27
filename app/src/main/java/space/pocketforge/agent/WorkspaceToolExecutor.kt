@@ -68,7 +68,6 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
         var scanLimitReached = false
 
         fun scan(directory: DocumentFile, relative: String, depth: Int) {
-            if (scanLimitReached) return
             val children = try {
                 directory.listFiles().sortedWith(
                     compareBy<DocumentFile> { !it.isDirectory }.thenBy { it.name?.lowercase().orEmpty() }
@@ -78,17 +77,13 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
                 return
             }
             for (child in children) {
-                if (scanLimitReached) break
                 val name = child.name ?: continue
                 if (name.startsWith(".") || name == ".pocketforge-backups") continue
                 val path = if (relative.isEmpty()) name else "$relative/$name"
 
-                if (name.contains(query, ignoreCase = true)) {
+                if (!scanLimitReached && name.contains(query, ignoreCase = true)) {
                     matches += "Имя: $path"
-                    if (matches.size >= MAX_TOTAL_MATCHES) {
-                        scanLimitReached = true
-                        break
-                    }
+                    if (matches.size >= MAX_TOTAL_MATCHES) scanLimitReached = true
                 }
 
                 if (child.isDirectory) {
@@ -99,6 +94,7 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
                     }
                 } else if (child.isFile) {
                     filesDiscovered++
+                    if (scanLimitReached) continue
                     val fileSize = child.length()
                     if (fileSize > MAX_FILE_BYTES) {
                         filesSkippedLarge++
@@ -119,12 +115,9 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
                         } else {
                             textFilesChecked++
                             text.lineSequence().forEachIndexed { index, line ->
-                                if (line.contains(query, ignoreCase = true)) {
+                                if (!scanLimitReached && line.contains(query, ignoreCase = true)) {
                                     matches += "$path:${index + 1}: ${line.trim().take(MAX_LINE_CHARS)}"
-                                    if (matches.size >= MAX_TOTAL_MATCHES) {
-                                        scanLimitReached = true
-                                        return@forEachIndexed
-                                    }
+                                    if (matches.size >= MAX_TOTAL_MATCHES) scanLimitReached = true
                                 }
                             }
                         }
