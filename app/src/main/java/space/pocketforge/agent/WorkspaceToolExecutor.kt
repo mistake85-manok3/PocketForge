@@ -56,10 +56,12 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
         val offset = arguments.optInt("offset", 0).coerceAtLeast(0)
         val pageSize = arguments.optInt("page_size", DEFAULT_PAGE_SIZE).coerceIn(1, MAX_PAGE_SIZE)
         val matches = mutableListOf<String>()
+        var filesDiscovered = 0
         var filesChecked = 0
-        var filesUnreadable = 0
-        var filesSkippedLarge = 0
+        var textFilesChecked = 0
         var filesSkippedBinary = 0
+        var filesSkippedLarge = 0
+        var filesUnreadable = 0
         var directoriesUnreadable = 0
         var directoriesBeyondDepth = 0
         var bytesRead = 0L
@@ -81,10 +83,12 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
                 if (name.startsWith(".") || name == ".pocketforge-backups") continue
                 val path = if (relative.isEmpty()) name else "$relative/$name"
 
-                if (name.contains(query, ignoreCase = true)) matches += "Имя: $path"
-                if (matches.size >= MAX_TOTAL_MATCHES) {
-                    scanLimitReached = true
-                    break
+                if (name.contains(query, ignoreCase = true)) {
+                    matches += "Имя: $path"
+                    if (matches.size >= MAX_TOTAL_MATCHES) {
+                        scanLimitReached = true
+                        break
+                    }
                 }
 
                 if (child.isDirectory) {
@@ -93,24 +97,28 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
                     } else {
                         scan(child, path, depth + 1)
                     }
-                } else if (child.isFile && isTextCandidate(name)) {
-                    if (child.length() > MAX_FILE_BYTES) {
+                } else if (child.isFile) {
+                    filesDiscovered++
+                    val fileSize = child.length()
+                    if (fileSize > MAX_FILE_BYTES) {
                         filesSkippedLarge++
                         continue
                     }
-                    if (filesChecked >= MAX_SEARCH_FILES || bytesRead >= MAX_TOTAL_BYTES) {
+                    if (filesChecked >= MAX_SEARCH_FILES || bytesRead + fileSize > MAX_TOTAL_BYTES) {
                         scanLimitReached = true
                         break
                     }
-                    filesChecked++
                     try {
                         val bytes = resolver.openInputStream(child.uri)?.use { readBounded(it, MAX_FILE_BYTES) }
                             ?: throw IOException("Поток недоступен")
                         bytesRead += bytes.size
-                        if (bytes.any { it == 0.toByte() }) {
+                        filesChecked++
+                        val text = decodeTextOrNull(bytes)
+                        if (text == null) {
                             filesSkippedBinary++
                         } else {
-                            bytes.toString(Charsets.UTF_8).lineSequence().forEachIndexed { index, line ->
+                            textFilesChecked++
+                            text.lineSequence().forEachIndexed { index, line ->
                                 if (line.contains(query, ignoreCase = true)) {
                                     matches += "$path:${index + 1}: ${line.trim().take(MAX_LINE_CHARS)}"
                                     if (matches.size >= MAX_TOTAL_MATCHES) {
@@ -133,28 +141,52 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
         val page = matches.drop(offset).take(pageSize)
         val nextOffset = offset + page.size
         val hasMore = nextOffset < total
-        val complete = !scanLimitReached && directoriesBeyondDepth == 0 &&
+        val traversalComplete = !scanLimitReached && directoriesBeyondDepth == 0 &&
             directoriesUnreadable == 0 && filesUnreadable == 0 && filesSkippedLarge == 0
+        val contentSearchComplete = traversalComplete
         val result = JSONObject()
             .put("query", query)
             .put("path", startPath)
+            .put("case_sensitive", false)
             .put("offset", offset)
             .put("page_size", pageSize)
             .put("returned", page.size)
             .put("matches_found_in_scan", total)
             .put("next_offset", if (hasMore) nextOffset else JSONObject.NULL)
             .put("has_more", hasMore)
-            .put("scan_complete", complete)
+            .put("scan_complete", traversalComplete)
+            .put("content_search_complete", contentSearchComplete)
+            .put("files_discovered", filesDiscovered)
             .put("files_checked", filesChecked)
-            .put("files_unreadable", filesUnreadable)
-            .put("files_skipped_too_large", filesSkippedLarge)
+            .put("text_files_checked", textFilesChecked)
             .put("files_skipped_binary", filesSkippedBinary)
+            .put("files_skipped_too_large", filesSkippedLarge)
+            .put("files_unreadable", filesUnreadable)
             .put("directories_unreadable", directoriesUnreadable)
             .put("directories_beyond_depth_limit", directoriesBeyondDepth)
             .put("bytes_read", bytesRead)
             .put("scan_limit_reached", scanLimitReached)
             .put("matches", JSONArray(page))
         return ToolExecutionResult("search_files", startPath, result.toString(2))
+    }
+
+    /** Returns decoded text for UTF-8/UTF-16 files; null means binary or invalid text encoding. */
+    private fun decodeTextOrNull(bytes: ByteArray): String? {
+        if (bytes.isEmpty()) return ""
+        val charset = when {
+            bytes.size >= 2 && bytes[0] == 0xFF.toByte() && bytes[1] == 0xFE.toByte() -> Charsets.UTF_16LE
+            bytes.size >= 2 && bytes[0] == 0xFE.toByte() && bytes[1] == 0xFF.toByte() -> Charsets.UTF_16BE
+            else -> Charsets.UTF_8
+        }
+        return try {
+            val decoder = charset.newDecoder()
+                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+            val decoded = decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString().removePrefix("\uFEFF")
+            if (decoded.contains('\u0000')) null else decoded
+        } catch (_: java.nio.charset.CharacterCodingException) {
+            null
+        }
     }
 
     private fun resolve(rawPath: String): DocumentFile {
