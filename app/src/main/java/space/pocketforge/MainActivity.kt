@@ -261,7 +261,7 @@ private fun PocketForgeApp() {
                                             onStatus = { stage -> status = stage }
                                         )
                                         val sources = if (result.usedFiles.isEmpty()) "" else
-                                            "\\n\\nФайлы проекта: " + result.usedFiles.joinToString(", ")
+                                            "\n\nФайлы проекта: " + result.usedFiles.joinToString(", ")
                                         messages[answerIndex] = ChatMessage("assistant", result.answer + sources)
                                         status = "Агент завершил анализ. Использовано файлов: ${result.usedFiles.size}."
                                     } else {
