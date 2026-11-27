@@ -38,6 +38,7 @@ import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import space.pocketforge.agent.AgentCoordinator
 import space.pocketforge.ai.AnthropicMessagesClient
 import space.pocketforge.ai.ChatTurn
 import space.pocketforge.ai.OpenAiCompatibleClient
@@ -76,6 +77,8 @@ private fun PocketForgeApp() {
 
     var showSettings by remember { mutableStateOf(false) }
     var showWorkspace by remember { mutableStateOf(false) }
+    var projectRootUri by remember { mutableStateOf(context.getSharedPreferences("workspace_preferences", 0).getString("root_uri", null)?.let(Uri::parse)) }
+    var agentMode by remember { mutableStateOf(false) }
     var baseUrl by remember { mutableStateOf(preferences.baseUrl) }
     var modelId by remember { mutableStateOf(preferences.modelId) }
     var protocol by remember { mutableStateOf(preferences.protocol) }
@@ -98,7 +101,10 @@ private fun PocketForgeApp() {
     }
 
     if (showWorkspace) {
-        WorkspaceScreen(onBack = { showWorkspace = false })
+        WorkspaceScreen(onBack = {
+            projectRootUri = context.getSharedPreferences("workspace_preferences", 0).getString("root_uri", null)?.let(Uri::parse)
+            showWorkspace = false
+        })
     } else if (showSettings) {
         SettingsScreen(
             baseUrl = baseUrl,
@@ -175,6 +181,7 @@ private fun PocketForgeApp() {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { showWorkspace = true }) { Text("Проект") }
+                    TextButton(onClick = { agentMode = !agentMode }, enabled = projectRootUri != null) { Text(if (agentMode) "Агент: Вкл" else "Агент: Выкл") }
                     TextButton(onClick = { showSettings = true }) { Text("Настройки") }
                 }
             }
@@ -243,12 +250,28 @@ private fun PocketForgeApp() {
                                         val old = messages[answerIndex]
                                         messages[answerIndex] = old.copy(text = old.text + token)
                                     }
-                                    if (protocol == "anthropic") {
-                                        anthropicClient.send(baseUrl, apiKey, modelId, history, onToken)
+                                    if (agentMode) {
+                                        val rootUri = projectRootUri ?: throw IllegalStateException("Сначала выбери папку проекта.")
+                                        val result = AgentCoordinator(context, rootUri, client, anthropicClient).run(
+                                            protocol = protocol,
+                                            baseUrl = baseUrl,
+                                            apiKey = apiKey,
+                                            model = modelId,
+                                            conversation = history,
+                                            onStatus = { stage -> status = stage }
+                                        )
+                                        val sources = if (result.usedFiles.isEmpty()) "" else
+                                            "\\n\\nФайлы проекта: " + result.usedFiles.joinToString(", ")
+                                        messages[answerIndex] = ChatMessage("assistant", result.answer + sources)
+                                        status = "Агент завершил анализ. Использовано файлов: ${result.usedFiles.size}."
                                     } else {
-                                        client.send(baseUrl, apiKey, modelId, history, onToken)
+                                        if (protocol == "anthropic") {
+                                            anthropicClient.send(baseUrl, apiKey, modelId, history, onToken)
+                                        } else {
+                                            client.send(baseUrl, apiKey, modelId, history, onToken)
+                                        }
+                                        status = "Ответ получен."
                                     }
-                                    status = "Ответ получен."
                                 } catch (error: Exception) {
                                     val old = messages[answerIndex]
                                     val detail = error.message?.take(500) ?: "Неизвестная ошибка."
