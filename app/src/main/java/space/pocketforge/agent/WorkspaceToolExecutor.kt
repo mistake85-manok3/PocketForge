@@ -106,7 +106,8 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
                     }
                     if (filesChecked >= MAX_SEARCH_FILES || bytesRead + fileSize > MAX_TOTAL_BYTES) {
                         scanLimitReached = true
-                        break
+                        filesNotScannedAfterLimit++
+                        continue
                     }
                     try {
                         val bytes = resolver.openInputStream(child.uri)?.use { readBounded(it, MAX_FILE_BYTES) }
