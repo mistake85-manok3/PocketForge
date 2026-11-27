@@ -186,9 +186,7 @@ private fun PocketForgeApp() {
                                     val detail = error.message?.take(500) ?: "Неизвестная ошибка."
                                     messages[answerIndex] = old.copy(
                                         text = if (old.text.isBlank()) "Не удалось получить ответ: $detail"
-                                        else old.text + "
-
-[Ошибка: $detail]"
+                                        else old.text + "\n\n[Ошибка: $detail]"
                                     )
                                     status = "Ошибка запроса."
                                 } finally {
