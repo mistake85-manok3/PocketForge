@@ -142,6 +142,14 @@ private fun PocketForgeApp() {
             ) {
                 Column(Modifier.padding(12.dp)) {
                     Text(if (modelId.isBlank()) "Модель не выбрана" else "Модель: $modelId")
+                    Text(
+                        when (availability.state) {
+                            AvailabilityState.AVAILABLE -> "🟢 Модель доступна"
+                            AvailabilityState.UNAVAILABLE -> "🔴 Модель не найдена"
+                            AvailabilityState.UNKNOWN -> "🟡 Доступность не проверена"
+                        },
+                        style = MaterialTheme.typography.bodySmall
+                    )
                     Text(status, style = MaterialTheme.typography.bodySmall)
                 }
             }
