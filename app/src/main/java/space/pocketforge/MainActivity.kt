@@ -1,8 +1,11 @@
 package space.pocketforge
 
 import android.os.Bundle
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
@@ -10,6 +13,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -32,6 +36,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import space.pocketforge.ai.AnthropicMessagesClient
 import space.pocketforge.ai.ChatTurn
 import space.pocketforge.ai.OpenAiCompatibleClient
@@ -40,6 +46,7 @@ import space.pocketforge.ai.ModelAvailability
 import space.pocketforge.ai.ModelAvailabilityClient
 import space.pocketforge.data.AppPreferences
 import space.pocketforge.security.EncryptedSecretStore
+import space.pocketforge.security.SettingsBackupManager
 import space.pocketforge.workspace.WorkspaceScreen
 
 class MainActivity : ComponentActivity() {
@@ -75,6 +82,7 @@ private fun PocketForgeApp() {
     var availability by remember { mutableStateOf(ModelAvailability(AvailabilityState.UNKNOWN, "Проверка ещё не выполнялась.")) }
     var isCheckingAvailability by remember { mutableStateOf(false) }
     var apiKey by remember { mutableStateOf(secretStore.readApiKey().orEmpty()) }
+    val backupManager = remember { SettingsBackupManager(context) }
     var draftKey by remember { mutableStateOf(apiKey) }
     var input by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
@@ -123,6 +131,32 @@ private fun PocketForgeApp() {
                 apiKey = draftKey
                 status = "Настройки сохранены на устройстве."
                 showSettings = false
+            },
+            onExportSettings = { uri, password ->
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { backupManager.exportTo(uri, password.toCharArray()) }
+                        status = "Резервная копия настроек создана."
+                    } catch (error: Exception) {
+                        status = "Не удалось создать копию: ${error.message ?: "ошибка"}"
+                    }
+                }
+            },
+            onImportSettings = { uri, password ->
+                scope.launch {
+                    try {
+                        withContext(Dispatchers.IO) { backupManager.importFrom(uri, password.toCharArray()) }
+                        baseUrl = preferences.baseUrl
+                        modelId = preferences.modelId
+                        protocol = preferences.protocol
+                        apiKey = secretStore.readApiKey().orEmpty()
+                        draftKey = apiKey
+                        availability = ModelAvailability(AvailabilityState.UNKNOWN, "Настройки восстановлены. Проверь модель.")
+                        status = "Настройки восстановлены."
+                    } catch (error: Exception) {
+                        status = "Не удалось восстановить настройки: ${error.message ?: "ошибка"}"
+                    }
+                }
             },
             onBack = { showSettings = false }
         )
@@ -275,9 +309,24 @@ private fun SettingsScreen(
     availability: ModelAvailability,
     isCheckingAvailability: Boolean,
     onCheckAvailability: () -> Unit,
+    onExportSettings: (Uri, String) -> Unit,
+    onImportSettings: (Uri, String) -> Unit,
     onSave: () -> Unit,
     onBack: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var backupUri by remember { mutableStateOf<Uri?>(null) }
+    var backupMode by remember { mutableStateOf("") }
+    var backupPassword by remember { mutableStateOf("") }
+    var backupError by remember { mutableStateOf("") }
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
+        if (uri != null) { backupUri = uri; backupMode = "export"; backupPassword = ""; backupError = "" }
+    }
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) { backupUri = uri; backupMode = "import"; backupPassword = ""; backupError = "" }
+    }
+
     Column(
         modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -333,6 +382,50 @@ private fun SettingsScreen(
         )
         Button(onClick = onSave, modifier = Modifier.fillMaxWidth()) {
             Text("Сохранить")
+        }
+        Text("Резервная копия для переноса настроек после переустановки", style = MaterialTheme.typography.titleSmall)
+        Button(onClick = { exportPicker.launch("PocketForge-settings.pfbackup") }, modifier = Modifier.fillMaxWidth()) {
+            Text("Экспортировать настройки")
+        }
+        TextButton(onClick = { importPicker.launch(arrayOf("application/json", "text/*", "*/*")) }) {
+            Text("Восстановить из резервной копии")
+        }
+        Text("Файл содержит API-ключ, но полностью зашифрован отдельным паролем. Не теряй пароль.", style = MaterialTheme.typography.bodySmall)
+        if (backupMode.isNotBlank() && backupUri != null) {
+            AlertDialog(
+                onDismissRequest = { backupMode = ""; backupUri = null },
+                title = { Text(if (backupMode == "export") "Защитить резервную копию" else "Восстановить настройки") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(if (backupMode == "export") "Придумай пароль длиной не менее 8 символов." else "Введи пароль, которым была защищена копия.")
+                        OutlinedTextField(
+                            value = backupPassword,
+                            onValueChange = { backupPassword = it; backupError = "" },
+                            label = { Text("Пароль резервной копии") },
+                            visualTransformation = PasswordVisualTransformation(),
+                            singleLine = true
+                        )
+                        if (backupError.isNotBlank()) Text(backupError, color = MaterialTheme.colorScheme.error)
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = {
+                        if (backupPassword.length < 8) {
+                            backupError = "Пароль должен содержать не менее 8 символов."
+                        } else {
+                            val uri = backupUri
+                            if (uri != null) {
+                                if (backupMode == "export") onExportSettings(uri, backupPassword)
+                                else onImportSettings(uri, backupPassword)
+                            }
+                            backupMode = ""
+                            backupUri = null
+                            backupPassword = ""
+                        }
+                    }) { Text(if (backupMode == "export") "Создать копию" else "Восстановить") }
+                },
+                dismissButton = { TextButton(onClick = { backupMode = ""; backupUri = null }) { Text("Отмена") } }
+            )
         }
     }
 }
