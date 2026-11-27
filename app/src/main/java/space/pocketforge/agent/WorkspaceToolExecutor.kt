@@ -61,7 +61,7 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
             var visited = 0
             fun scan(directory: DocumentFile, relative: String, depth: Int) {
                 if (depth > MAX_SEARCH_DEPTH || visited >= MAX_SEARCH_FILES || matches.size >= MAX_MATCHES) return
-                val children = try { directory.listFiles() } catch (_: Exception) { emptyList<DocumentFile>() }
+                val children = try { directory.listFiles() } catch (_: Exception) { emptyArray<DocumentFile>() }
                 for (child in children) {
                     if (visited >= MAX_SEARCH_FILES || matches.size >= MAX_MATCHES) break
                     val name = child.name ?: continue
