@@ -23,9 +23,9 @@ class ProjectContextProvider(context: Context, rootUri: Uri) {
                 if (count >= maxEntries) break
                 val name = child.name ?: continue
                 if (name.startsWith(".") || name == ".pocketforge-backups") continue
-                val path = if (relativePath.isEmpty()) name else "$" + "{relativePath}/$" + "{name}"
+                val path = if (relativePath.isEmpty()) name else relativePath + "/" + name
                 lines += (if (child.isDirectory) "📁 " else "📄 ") + path +
-                    if (child.isFile) " ($" + "{child.length()} байт)" else ""
+                    if (child.isFile) " (" + child.length() + " байт)" else ""
                 count++
                 if (child.isDirectory) walk(child, path, depth + 1)
             }
