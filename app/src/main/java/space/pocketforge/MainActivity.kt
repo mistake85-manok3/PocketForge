@@ -7,6 +7,7 @@ import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -33,6 +34,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.launch
@@ -68,6 +71,7 @@ private data class ChatMessage(val role: String, val text: String)
 @Composable
 private fun PocketForgeApp() {
     val context = LocalContext.current
+    val clipboardManager = LocalClipboardManager.current
     val preferences = remember { AppPreferences(context) }
     val secretStore = remember { EncryptedSecretStore(context) }
     val client = remember { OpenAiCompatibleClient() }
@@ -91,6 +95,8 @@ private fun PocketForgeApp() {
     var isSending by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Настрой подключение к Freepay, чтобы начать.") }
     val messages = remember { mutableStateListOf<ChatMessage>() }
+    val selectedMessageIndices = remember { mutableStateListOf<Int>() }
+    val isSelectionMode = selectedMessageIndices.isNotEmpty()
 
     LaunchedEffect(showSettings) {
         if (showSettings && apiKey.isNotBlank() && modelId.isNotBlank() && !isCheckingAvailability) {
@@ -182,7 +188,36 @@ private fun PocketForgeApp() {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { showWorkspace = true }) { Text("Проект") }
                     TextButton(onClick = { agentMode = !agentMode }, enabled = projectRootUri != null) { Text(if (agentMode) "Агент: Вкл" else "Агент: Выкл") }
-                    TextButton(onClick = { showSettings = true }) { Text("Настройки") }
+                    TextButton(onClick = { showSettings = true }) { Text("⚙", style = MaterialTheme.typography.titleLarge) }
+                }
+            }
+
+            if (isSelectionMode) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Text("Выбрано: ${selectedMessageIndices.size}", modifier = Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium)
+                    TextButton(onClick = {
+                        val indices = selectedMessageIndices.sorted()
+                        val copied = if (indices.size == 1) {
+                            messages[indices.first()].text
+                        } else {
+                            indices.joinToString("\\n\\n") { index ->
+                                val message = messages[index]
+                                val author = if (message.role == "user") "Пользователь" else "ИИ"
+                                "$author:\\n${message.text}"
+                            }
+                        }
+                        clipboardManager.setText(AnnotatedString(copied))
+                        selectedMessageIndices.clear()
+                    }) { Text("Копировать") }
+                    TextButton(onClick = {
+                        selectedMessageIndices.clear()
+                        selectedMessageIndices.addAll(messages.indices)
+                    }) { Text("Все") }
+                    TextButton(onClick = { selectedMessageIndices.clear() }) { Text("Отмена") }
                 }
             }
 
@@ -216,7 +251,22 @@ private fun PocketForgeApp() {
                         )
                     }
                 }
-                items(messages) { item -> MessageBubble(item) }
+                items(messages.indices.toList()) { index ->
+                    val item = messages[index]
+                    MessageBubble(
+                        message = item,
+                        selected = index in selectedMessageIndices,
+                        onClick = {
+                            if (isSelectionMode) {
+                                if (index in selectedMessageIndices) selectedMessageIndices.remove(index)
+                                else selectedMessageIndices.add(index)
+                            }
+                        },
+                        onLongClick = {
+                            if (index !in selectedMessageIndices) selectedMessageIndices.add(index)
+                        }
+                    )
+                }
             }
 
             OutlinedTextField(
@@ -297,24 +347,37 @@ private fun PocketForgeApp() {
 }
 
 @Composable
-private fun MessageBubble(message: ChatMessage) {
+private fun MessageBubble(
+    message: ChatMessage,
+    selected: Boolean,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit
+) {
     Row(
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = if (message.role == "user") Arrangement.End else Arrangement.Start
     ) {
         Card(
-            modifier = Modifier.fillMaxWidth(0.9f),
+            modifier = Modifier.fillMaxWidth(0.9f).combinedClickable(
+                onClick = onClick,
+                onLongClick = onLongClick
+            ),
             shape = RoundedCornerShape(16.dp),
             colors = CardDefaults.cardColors(
-                containerColor = if (message.role == "user") MaterialTheme.colorScheme.primaryContainer
+                containerColor = if (selected) MaterialTheme.colorScheme.secondaryContainer
+                else if (message.role == "user") MaterialTheme.colorScheme.primaryContainer
                 else MaterialTheme.colorScheme.surfaceVariant
             )
         ) {
-            Text(
-                text = message.text.ifBlank { "…" },
-                modifier = Modifier.padding(12.dp),
-                style = MaterialTheme.typography.bodyMedium
-            )
+            Column(Modifier.padding(12.dp)) {
+                if (selected) {
+                    Text("✓ Выбрано", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                }
+                Text(
+                    text = message.text.ifBlank { "…" },
+                    style = MaterialTheme.typography.bodyMedium
+                )
+            }
         }
     }
 }
