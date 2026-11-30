@@ -450,7 +450,20 @@ private fun PocketForgeApp() {
                                     }
                                     if (agentMode) {
                                         val rootUri = projectRootUri ?: throw IllegalStateException("Сначала выбери папку проекта.")
-                                        val result = AgentCoordinator(context, rootUri, client, anthropicClient).run(
+                                        val repository = WorkspaceRepository(context)
+                                        val applier: (suspend (FileChangeProposal) -> String)? =
+                                            if (autoApplyAgentChanges) {
+                                                { proposal ->
+                                                    runCatching { repository.applyProposal(rootUri, proposal) }
+                                                        .onSuccess { journal.record(AgentJournal.STATUS_APPLIED, proposal.path, it) }
+                                                        .onFailure { journal.record(AgentJournal.STATUS_FAILED, proposal.path, it.message ?: "ошибка") }
+                                                        .fold(
+                                                            onSuccess = { "Готово: $it. Изменение уже применено на диске." },
+                                                            onFailure = { "Не удалось применить изменение: ${it.message ?: "ошибка"}" }
+                                                        )
+                                                }
+                                            } else null
+                                        val result = AgentCoordinator(context, rootUri, client, anthropicClient, applier).run(
                                             protocol = protocol,
                                             baseUrl = baseUrl,
                                             apiKey = apiKey,
@@ -462,11 +475,7 @@ private fun PocketForgeApp() {
                                             "\n\nФайлы проекта: " + result.usedFiles.joinToString(", ")
                                         messages[answerIndex] = ChatMessage("assistant", result.answer + sources)
                                         status = "Агент завершил анализ. Использовано файлов: ${result.usedFiles.size}."
-                                        if (autoApplyAgentChanges && result.proposals.isNotEmpty()) {
-                                            applyProposals(result.proposals)
-                                        } else {
-                                            pendingProposals = result.proposals
-                                        }
+                                        pendingProposals = result.proposals
                                     } else {
                                         if (protocol == "anthropic") {
                                             anthropicClient.send(baseUrl, apiKey, modelId, history, onToken)

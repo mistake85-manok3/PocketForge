@@ -2,6 +2,7 @@ package space.pocketforge.workspace
 
 import android.content.Context
 import android.net.Uri
+import android.provider.DocumentsContract
 import androidx.documentfile.provider.DocumentFile
 import java.io.IOException
 
@@ -134,15 +135,27 @@ class WorkspaceRepository(private val context: Context) {
         if (directory.findFile(safeName) != null) throw IOException("Файл с таким именем уже существует.")
         val created = directory.createFile("text/plain", safeName)
             ?: throw IOException("Не удалось создать файл.")
+        // Провайдер может дописать расширение по MIME-типу (hello.py -> hello.py.txt),
+        // поэтому имя приводится к запрошенному явно.
+        val targetUri = if (created.name != safeName) {
+            val renamed = DocumentsContract.renameDocument(context.contentResolver, created.uri, safeName)
+            if (renamed == null) {
+                runCatching { created.delete() }
+                throw IOException("Провайдер не позволил создать файл с именем $safeName.")
+            }
+            renamed
+        } else {
+            created.uri
+        }
         try {
-            context.contentResolver.openOutputStream(created.uri, "wt")?.use {
+            context.contentResolver.openOutputStream(targetUri, "wt")?.use {
                 it.write(content.toByteArray(Charsets.UTF_8))
             } ?: throw IOException("Не удалось записать файл.")
         } catch (error: Exception) {
-            created.delete()
+            runCatching { DocumentFile.fromSingleUri(context, targetUri)?.delete() }
             throw error
         }
-        return created.uri
+        return targetUri
     }
 
     private fun writeIn(file: DocumentFile, parent: DocumentFile, content: String) {
