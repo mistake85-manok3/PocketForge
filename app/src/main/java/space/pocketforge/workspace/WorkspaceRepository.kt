@@ -20,7 +20,7 @@ class WorkspaceRepository(private val context: Context) {
             ?: throw IOException("Не удалось открыть папку проекта.")
         if (!directory.isDirectory) throw IOException("Выбранный объект не является папкой.")
         return directory.listFiles()
-            .filter { it.name != null }
+            .filter { it.name != null && it.name != BACKUP_DIRECTORY }
             .sortedWith(compareBy<DocumentFile> { !it.isDirectory }.thenBy { it.name?.lowercase() })
             .map {
                 WorkspaceEntry(
@@ -70,17 +70,45 @@ class WorkspaceRepository(private val context: Context) {
             ?: throw IOException("Не удалось определить папку файла.")
         val original = context.contentResolver.openInputStream(fileUri)?.use { it.readBytes() }
             ?: throw IOException("Не удалось прочитать исходный файл.")
-        val backupDirectory = parent.findFile(".pocketforge-backups")
-            ?: parent.createDirectory(".pocketforge-backups")
-            ?: throw IOException("Не удалось создать папку резервных копий.")
-        val timestamp = System.currentTimeMillis()
-        val backup = backupDirectory.createFile("application/octet-stream", "${file.name}.$timestamp.bak")
-            ?: throw IOException("Не удалось создать резервную копию.")
-        context.contentResolver.openOutputStream(backup.uri, "wt")?.use { it.write(original) }
-            ?: throw IOException("Не удалось записать резервную копию.")
+        backupInto(parent, file.name ?: "file", original)
         context.contentResolver.openOutputStream(fileUri, "wt")?.use {
             it.write(content.toByteArray(Charsets.UTF_8))
         } ?: throw IOException("Не удалось сохранить файл.")
+    }
+
+    /** Удаляет файл, предварительно сохранив его содержимое в `.pocketforge-backups`. */
+    fun deleteFileWithBackup(fileUri: Uri, parentUri: Uri) {
+        val file = DocumentFile.fromSingleUri(context, fileUri)
+            ?: throw IOException("Не удалось открыть файл.")
+        if (!file.isFile) throw IOException("Это не файл.")
+        val parent = DocumentFile.fromTreeUri(context, parentUri)
+            ?: throw IOException("Не удалось определить папку файла.")
+        val original = context.contentResolver.openInputStream(fileUri)?.use { it.readBytes() }
+            ?: throw IOException("Не удалось прочитать файл перед удалением.")
+        backupInto(parent, file.name ?: "file", original)
+        if (!file.delete()) throw IOException("Не удалось удалить файл.")
+    }
+
+    /** Удаляет только пустую папку: непустые не трогаем, чтобы не потерять данные. */
+    fun deleteEmptyDirectory(directoryUri: Uri) {
+        val directory = DocumentFile.fromTreeUri(context, directoryUri)
+            ?: throw IOException("Не удалось открыть папку.")
+        if (!directory.isDirectory) throw IOException("Это не папка.")
+        if (directory.listFiles().isNotEmpty()) {
+            throw IOException("Папка не пуста: удали или перенеси вложенные файлы.")
+        }
+        if (!directory.delete()) throw IOException("Не удалось удалить папку.")
+    }
+
+    private fun backupInto(parent: DocumentFile, fileName: String, bytes: ByteArray) {
+        val backupDirectory = parent.findFile(BACKUP_DIRECTORY)
+            ?: parent.createDirectory(BACKUP_DIRECTORY)
+            ?: throw IOException("Не удалось создать папку резервных копий.")
+        val timestamp = System.currentTimeMillis()
+        val backup = backupDirectory.createFile("application/octet-stream", "$fileName.$timestamp.bak")
+            ?: throw IOException("Не удалось создать резервную копию.")
+        context.contentResolver.openOutputStream(backup.uri, "wt")?.use { it.write(bytes) }
+            ?: throw IOException("Не удалось записать резервную копию.")
     }
 
     private fun validateName(name: String): String {
@@ -89,5 +117,9 @@ class WorkspaceRepository(private val context: Context) {
             throw IOException("Укажи корректное имя файла без путей к папкам.")
         if (value.length > 120) throw IOException("Имя файла слишком длинное.")
         return value
+    }
+
+    private companion object {
+        const val BACKUP_DIRECTORY = ".pocketforge-backups"
     }
 }

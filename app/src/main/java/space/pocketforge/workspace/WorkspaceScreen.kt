@@ -32,12 +32,14 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.io.IOException
 
 @Composable
 fun WorkspaceScreen(onBack: () -> Unit) {
@@ -57,6 +59,7 @@ fun WorkspaceScreen(onBack: () -> Unit) {
     var status by remember { mutableStateOf("Выбери папку проекта на устройстве.") }
     var showCreateDialog by remember { mutableStateOf(false) }
     var newFileName by remember { mutableStateOf("Новый файл.txt") }
+    var pendingDelete by remember { mutableStateOf<WorkspaceEntry?>(null) }
 
     fun refresh(uri: Uri) {
         scope.launch {
@@ -152,9 +155,16 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                                 }
                             }
                         }) {
-                            Column(Modifier.padding(12.dp)) {
-                                Text((if (entry.isDirectory) "📁 " else "📄 ") + entry.name)
-                                if (!entry.isDirectory) Text("${entry.size} байт", style = MaterialTheme.typography.bodySmall)
+                            Row(
+                                modifier = Modifier.fillMaxWidth()
+                                    .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(Modifier.weight(1f)) {
+                                    Text((if (entry.isDirectory) "📁 " else "📄 ") + entry.name)
+                                    if (!entry.isDirectory) Text("${entry.size} байт", style = MaterialTheme.typography.bodySmall)
+                                }
+                                TextButton(onClick = { pendingDelete = entry }) { Text("Удалить") }
                             }
                         }
                     }
@@ -225,6 +235,50 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                 }) { Text("Создать") }
             },
             dismissButton = { TextButton(onClick = { showCreateDialog = false }) { Text("Отмена") } }
+        )
+    }
+
+    val target = pendingDelete
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text(if (target.isDirectory) "Удалить папку?" else "Удалить файл?") },
+            text = {
+                Text(
+                    if (target.isDirectory) {
+                        "«${target.name}» будет удалена. Удаляются только пустые папки."
+                    } else {
+                        "«${target.name}» будет удалён. Копия содержимого сохранится в .pocketforge-backups."
+                    }
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val directory = currentDirectory
+                    pendingDelete = null
+                    scope.launch {
+                        isLoading = true
+                        try {
+                            withContext(Dispatchers.IO) {
+                                if (target.isDirectory) {
+                                    repository.deleteEmptyDirectory(target.uri)
+                                } else {
+                                    val parent = directory ?: throw IOException("Не удалось определить папку файла.")
+                                    repository.deleteFileWithBackup(target.uri, parent)
+                                }
+                            }
+                            status = if (target.isDirectory) "Папка удалена."
+                            else "Файл удалён, копия сохранена в .pocketforge-backups."
+                            directory?.let(::refresh)
+                        } catch (error: Exception) {
+                            status = error.message ?: "Не удалось удалить."
+                        } finally {
+                            isLoading = false
+                        }
+                    }
+                }) { Text("Удалить") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Отмена") } }
         )
     }
 }

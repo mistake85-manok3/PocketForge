@@ -35,7 +35,7 @@ Room не подключён в текущем Version Catalog и зависим
 - AndroidX DocumentFile 1.0.1.
 - Java/Kotlin JVM target 17.
 
-Android-параметры приложения: namespace/applicationId `space.pocketforge`, minSdk 26, compileSdk/targetSdk 35. Текущая версия — 0.4.2 (versionCode 12).
+Android-параметры приложения: namespace/applicationId `space.pocketforge`, minSdk 26, compileSdk/targetSdk 35. Текущая версия — 0.5.0 (versionCode 13).
 
 ## 4. Основные компоненты
 
@@ -64,12 +64,14 @@ Android-параметры приложения: namespace/applicationId `space.
 - `WorkspaceRepository.kt` — работа с документами SAF.
 - `WorkspaceScreen.kt` — пользовательский экран проекта.
 - Выбор папки выполняется через SAF; доступ ограничен URI, предоставленным пользователем.
+- Перед сохранением и удалением файла его содержимое копируется в `.pocketforge-backups`; папки удаляются только пустыми. Служебная папка копий не показывается в списке.
 
 ### Security и настройки
 
 - `EncryptedSecretStore.kt` — шифрование API-ключа AES-GCM с ключом Android Keystore.
 - `SettingsBackupManager.kt` — экспорт/импорт настроек, включая API-ключ, в отдельном парольном зашифрованном файле.
 - `AppPreferences.kt` — настройки Base URL, model ID и протокола.
+- `ChatHistoryStore.kt` — постоянная история чата в приватном каталоге приложения: JSON-файл, атомарная запись через временный файл, хранение последних 200 сообщений. Room не используется.
 
 ## 5. Провайдеры
 

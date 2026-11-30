@@ -55,8 +55,10 @@ import space.pocketforge.ai.ModelAvailability
 import space.pocketforge.ai.ModelAvailabilityClient
 import space.pocketforge.ai.ModelCatalog
 import space.pocketforge.data.AppPreferences
+import space.pocketforge.data.ChatHistoryStore
 import space.pocketforge.data.ProviderPreset
 import space.pocketforge.data.ProviderPresets
+import space.pocketforge.data.StoredMessage
 import space.pocketforge.security.EncryptedSecretStore
 import space.pocketforge.security.SettingsBackupManager
 import space.pocketforge.workspace.WorkspaceScreen
@@ -102,9 +104,21 @@ private fun PocketForgeApp() {
     var input by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Выбери провайдера и введи ключ, чтобы начать.") }
-    val messages = remember { mutableStateListOf<ChatMessage>() }
+    val historyStore = remember { ChatHistoryStore(context) }
+    val messages = remember {
+        mutableStateListOf<ChatMessage>().apply {
+            addAll(historyStore.load().map { ChatMessage(it.role, it.text) })
+        }
+    }
     val selectedMessageIndices = remember { mutableStateListOf<Int>() }
     val isSelectionMode = selectedMessageIndices.isNotEmpty()
+
+    val persistHistory: () -> Unit = {
+        val snapshot = messages.map { StoredMessage(it.role, it.text) }
+        scope.launch(Dispatchers.IO) {
+            runCatching { historyStore.save(snapshot) }
+        }
+    }
 
     val availability = ModelAvailabilityClient.resolve(catalog, modelId)
 
@@ -184,6 +198,12 @@ private fun PocketForgeApp() {
             isCatalogLoading = isCatalogLoading,
             modelOptions = modelOptions,
             onReloadCatalog = { reloadCatalog(draftKey) },
+            onClearHistory = {
+                messages.clear()
+                selectedMessageIndices.clear()
+                scope.launch(Dispatchers.IO) { runCatching { historyStore.clear() } }
+                status = "История чата очищена."
+            },
             onSave = {
                 preferences.baseUrl = baseUrl
                 preferences.modelId = modelId
@@ -356,6 +376,7 @@ private fun PocketForgeApp() {
                             messages.add(ChatMessage("user", prompt))
                             val answerIndex = messages.size
                             messages.add(ChatMessage("assistant", ""))
+                            persistHistory()
                             val history = messages.dropLast(1).map { ChatTurn(it.role, it.text) }
                             isSending = true
                             status = "Модель отвечает…"
@@ -397,6 +418,7 @@ private fun PocketForgeApp() {
                                     status = "Ошибка запроса."
                                 } finally {
                                     isSending = false
+                                    persistHistory()
                                 }
                             }
                         }
@@ -491,6 +513,7 @@ private fun SettingsScreen(
     onReloadCatalog: () -> Unit,
     onExportSettings: (Uri, String) -> Unit,
     onImportSettings: (Uri, String) -> Unit,
+    onClearHistory: () -> Unit,
     onSave: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -500,6 +523,7 @@ private fun SettingsScreen(
     var backupMode by remember { mutableStateOf("") }
     var backupPassword by remember { mutableStateOf("") }
     var backupError by remember { mutableStateOf("") }
+    var confirmClearHistory by remember { mutableStateOf(false) }
     val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) { backupUri = uri; backupMode = "export"; backupPassword = ""; backupError = "" }
     }
@@ -638,6 +662,27 @@ private fun SettingsScreen(
                     }) { Text(if (backupMode == "export") "Создать копию" else "Восстановить") }
                 },
                 dismissButton = { TextButton(onClick = { backupMode = ""; backupUri = null }) { Text("Отмена") } }
+            )
+        }
+        Text("История чата", style = MaterialTheme.typography.titleSmall)
+        Text(
+            "Сообщения сохраняются на устройстве и восстанавливаются при запуске приложения.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        TextButton(onClick = { confirmClearHistory = true }) { Text("Очистить историю чата") }
+        if (confirmClearHistory) {
+            AlertDialog(
+                onDismissRequest = { confirmClearHistory = false },
+                title = { Text("Очистить историю чата?") },
+                text = { Text("Все сообщения будут удалены с устройства. Настройки подключения останутся.") },
+                confirmButton = {
+                    TextButton(onClick = {
+                        confirmClearHistory = false
+                        onClearHistory()
+                    }) { Text("Очистить") }
+                },
+                dismissButton = { TextButton(onClick = { confirmClearHistory = false }) { Text("Отмена") } }
             )
         }
     }
