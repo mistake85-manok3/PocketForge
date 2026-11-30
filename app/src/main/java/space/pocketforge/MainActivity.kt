@@ -8,6 +8,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -16,6 +17,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -59,7 +61,8 @@ import space.pocketforge.ai.ModelAvailability
 import space.pocketforge.ai.ModelAvailabilityClient
 import space.pocketforge.ai.ModelCatalog
 import space.pocketforge.data.AppPreferences
-import space.pocketforge.data.ChatHistoryStore
+import space.pocketforge.data.ChatSession
+import space.pocketforge.data.ChatStore
 import space.pocketforge.data.ProviderPreset
 import space.pocketforge.data.ProviderPresets
 import space.pocketforge.data.StoredMessage
@@ -81,8 +84,6 @@ class MainActivity : ComponentActivity() {
         }
     }
 }
-
-private data class ChatMessage(val role: String, val text: String)
 
 @Composable
 private fun PocketForgeApp() {
@@ -121,19 +122,107 @@ private fun PocketForgeApp() {
     }
     var pendingProposals by remember { mutableStateOf<List<FileChangeProposal>>(emptyList()) }
     val journal = remember { AgentJournal(context) }
-    val historyStore = remember { ChatHistoryStore(context) }
-    val messages = remember {
-        mutableStateListOf<ChatMessage>().apply {
-            addAll(historyStore.load().map { ChatMessage(it.role, it.text) })
-        }
-    }
+    val chatStore = remember { ChatStore(context) }
+    val sessions = remember { mutableStateListOf<ChatSession>().apply { addAll(chatStore.load()) } }
+    var currentChatId by remember { mutableStateOf(sessions.firstOrNull()?.id) }
+    var showChats by remember { mutableStateOf(false) }
+    val messages = remember { mutableStateListOf<StoredMessage>() }
     val selectedMessageIndices = remember { mutableStateListOf<Int>() }
     val isSelectionMode = selectedMessageIndices.isNotEmpty()
+    val chatListState = rememberLazyListState()
 
-    val persistHistory: () -> Unit = {
-        val snapshot = messages.map { StoredMessage(it.role, it.text) }
-        scope.launch(Dispatchers.IO) {
-            runCatching { historyStore.save(snapshot) }
+    fun openChat(session: ChatSession) {
+        currentChatId = session.id
+        messages.clear()
+        messages.addAll(session.messages)
+        selectedMessageIndices.clear()
+        if (session.modelId.isNotBlank()) modelId = session.modelId
+        if (session.baseUrl.isNotBlank()) baseUrl = session.baseUrl
+        if (session.protocol.isNotBlank()) protocol = session.protocol
+        projectRootUri = session.projectRootUri?.let(Uri::parse)
+    }
+
+    val persistChat: () -> Unit = {
+        val id = currentChatId
+        if (id != null) {
+            val index = sessions.indexOfFirst { it.id == id }
+            if (index >= 0) {
+                val existing = sessions[index]
+                val stored = ChatStore.trim(messages.toList())
+                val firstUser = stored.firstOrNull { it.role == "user" }?.text.orEmpty()
+                sessions[index] = existing.copy(
+                    title = if (existing.title.isBlank() || existing.title == ChatStore.DEFAULT_TITLE) {
+                        ChatStore.titleFrom(firstUser)
+                    } else existing.title,
+                    projectRootUri = projectRootUri?.toString(),
+                    modelId = modelId,
+                    baseUrl = baseUrl,
+                    protocol = protocol,
+                    updatedAt = System.currentTimeMillis(),
+                    messages = stored
+                )
+                val snapshot = sessions.toList()
+                scope.launch(Dispatchers.IO) { runCatching { chatStore.save(snapshot) } }
+            }
+        }
+    }
+
+    fun preserveChatOnSwitch() {
+        if (currentChatId != null && messages.isNotEmpty()) persistChat()
+    }
+
+    fun createChat() {
+        val now = System.currentTimeMillis()
+        val session = ChatSession(
+            id = ChatStore.newId(),
+            title = ChatStore.DEFAULT_TITLE,
+            projectRootUri = projectRootUri?.toString(),
+            modelId = modelId,
+            baseUrl = baseUrl,
+            protocol = protocol,
+            createdAt = now,
+            updatedAt = now,
+            messages = emptyList()
+        )
+        sessions.add(session)
+        openChat(session)
+        val snapshot = sessions.toList()
+        scope.launch(Dispatchers.IO) { runCatching { chatStore.save(snapshot) } }
+        status = "Создан новый чат."
+    }
+
+    fun deleteChat(id: String) {
+        val index = sessions.indexOfFirst { it.id == id }
+        if (index < 0) return
+        sessions.removeAt(index)
+        if (currentChatId == id) {
+            val next = sessions.firstOrNull()
+            if (next != null) {
+                openChat(next)
+            } else {
+                messages.clear()
+                currentChatId = null
+                createChat()
+            }
+        }
+        val snapshot = sessions.toList()
+        scope.launch(Dispatchers.IO) { runCatching { chatStore.save(snapshot) } }
+        status = "Чат удалён."
+    }
+
+    LaunchedEffect(Unit) {
+        val session = sessions.firstOrNull()
+        if (session != null) {
+            openChat(session)
+        } else {
+            createChat()
+        }
+    }
+
+    // Прокрутка к последнему сообщению при открытии чата и появлении новых.
+    LaunchedEffect(currentChatId, messages.size) {
+        if (messages.isNotEmpty()) {
+            chatListState.scrollToItem(messages.lastIndex)
         }
     }
 
@@ -158,8 +247,8 @@ private fun PocketForgeApp() {
                         }
                     }
                 }
-                messages.add(ChatMessage("assistant", "Результат изменений:\n" + report.joinToString("\n")))
-                persistHistory()
+                messages.add(StoredMessage("assistant", "Результат изменений:\n" + report.joinToString("\n"), System.currentTimeMillis()))
+                persistChat()
                 status = if (autoApplyAgentChanges) "Изменения применены автоматически." else "Изменения обработаны."
             }
         }
@@ -205,9 +294,22 @@ private fun PocketForgeApp() {
         }
     }
 
-    if (showWorkspace) {
+    if (showChats) {
+        ChatsScreen(
+            sessions = sessions.toList(),
+            currentId = currentChatId,
+            onCreate = { createChat() },
+            onOpen = { session ->
+                openChat(session)
+                showChats = false
+            },
+            onDelete = { id -> deleteChat(id) },
+            onBack = { showChats = false }
+        )
+    } else if (showWorkspace) {
         WorkspaceScreen(onBack = {
             projectRootUri = context.getSharedPreferences("workspace_preferences", 0).getString("root_uri", null)?.let(Uri::parse)
+            persistChat()
             showWorkspace = false
         })
     } else if (showSettings) {
@@ -250,8 +352,8 @@ private fun PocketForgeApp() {
             onClearHistory = {
                 messages.clear()
                 selectedMessageIndices.clear()
-                scope.launch(Dispatchers.IO) { runCatching { historyStore.clear() } }
-                status = "История чата очищена."
+                persistChat()
+                status = "История текущего чата очищена."
             },
             autoApplyAgentChanges = autoApplyAgentChanges,
             onAutoApplyChange = { enabled ->
@@ -269,6 +371,7 @@ private fun PocketForgeApp() {
                 preferences.protocol = protocol
                 secretStore.saveApiKey(draftKey)
                 apiKey = draftKey
+                persistChat()
                 status = "Настройки сохранены на устройстве."
                 showSettings = false
             },
@@ -314,6 +417,7 @@ private fun PocketForgeApp() {
                     Text("Облачный ИИ-помощник", style = MaterialTheme.typography.bodySmall)
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { showChats = true }) { Text("Чаты") }
                     TextButton(onClick = { showWorkspace = true }) { Text("Проект") }
                     TextButton(onClick = {
                         agentMode = !agentMode
@@ -377,6 +481,7 @@ private fun PocketForgeApp() {
                             onSelect = {
                                 modelId = it
                                 preferences.modelId = it
+                                persistChat()
                                 status = "Модель изменена на $it."
                             }
                         )
@@ -385,6 +490,7 @@ private fun PocketForgeApp() {
             }
 
             LazyColumn(
+                state = chatListState,
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
@@ -435,11 +541,11 @@ private fun PocketForgeApp() {
                             status = "Адрес API должен начинаться с https://."
                         } else {
                             input = ""
-                            messages.add(ChatMessage("user", prompt))
+                            messages.add(StoredMessage("user", prompt, System.currentTimeMillis()))
                             val answerIndex = messages.size
-                            messages.add(ChatMessage("assistant", ""))
-                            persistHistory()
-                            val history = messages.dropLast(1).map { ChatTurn(it.role, it.text) }
+                            messages.add(StoredMessage("assistant", "", System.currentTimeMillis()))
+                            persistChat()
+                            val history = messages.dropLast(1).map { ChatTurn(it.role, ChatStore.forModel(it)) }
                             isSending = true
                             status = "Модель отвечает…"
                             scope.launch {
@@ -473,7 +579,7 @@ private fun PocketForgeApp() {
                                         )
                                         val sources = if (result.usedFiles.isEmpty()) "" else
                                             "\n\nФайлы проекта: " + result.usedFiles.joinToString(", ")
-                                        messages[answerIndex] = ChatMessage("assistant", result.answer + sources)
+                                        messages[answerIndex] = messages[answerIndex].copy(text = result.answer + sources)
                                         status = "Агент завершил анализ. Использовано файлов: ${result.usedFiles.size}."
                                         pendingProposals = result.proposals
                                     } else {
@@ -494,7 +600,7 @@ private fun PocketForgeApp() {
                                     status = "Ошибка запроса."
                                 } finally {
                                     isSending = false
-                                    persistHistory()
+                                    persistChat()
                                 }
                             }
                         }
@@ -553,7 +659,7 @@ private fun PocketForgeApp() {
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun MessageBubble(
-    message: ChatMessage,
+    message: StoredMessage,
     selected: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit
@@ -582,6 +688,13 @@ private fun MessageBubble(
                     text = message.text.ifBlank { "…" },
                     style = MaterialTheme.typography.bodyMedium
                 )
+                if (message.timestamp > 0) {
+                    Text(
+                        ChatStore.formatClock(message.timestamp),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
             }
         }
     }
@@ -827,3 +940,99 @@ private fun SettingsScreen(
 }
 
 
+
+
+
+
+
+
+@Composable
+private fun ChatsScreen(
+    sessions: List<ChatSession>,
+    currentId: String?,
+    onCreate: () -> Unit,
+    onOpen: (ChatSession) -> Unit,
+    onDelete: (String) -> Unit,
+    onBack: () -> Unit
+) {
+    var pendingDelete by remember { mutableStateOf<ChatSession?>(null) }
+
+    Column(
+        modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().padding(16.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp)
+    ) {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Text("Чаты", style = MaterialTheme.typography.headlineSmall)
+            Row {
+                TextButton(onClick = onCreate) { Text("+ Новый") }
+                TextButton(onClick = onBack) { Text("Назад") }
+            }
+        }
+        Text(
+            "У каждого чата своя история, своя папка проекта и своя модель.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (sessions.isEmpty()) {
+            Text("Чатов пока нет. Создай первый.")
+        } else {
+            LazyColumn(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                items(sessions, key = { it.id }) { session ->
+                    Card(
+                        modifier = Modifier.fillMaxWidth().clickable { onOpen(session) },
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (session.id == currentId) MaterialTheme.colorScheme.secondaryContainer
+                            else MaterialTheme.colorScheme.surfaceVariant
+                        )
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth()
+                                .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        ) {
+                            Column(Modifier.weight(1f)) {
+                                Text(
+                                    (if (session.id == currentId) "✓ " else "") + session.title,
+                                    style = MaterialTheme.typography.titleSmall
+                                )
+                                Text(
+                                    buildString {
+                                        append(session.messages.size).append(" сообщ. · ")
+                                        append(session.modelId.ifBlank { "модель не выбрана" })
+                                        append(if (session.projectRootUri != null) " · папка выбрана" else " · без папки")
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                if (session.lastActivity > 0) {
+                                    Text(
+                                        ChatStore.formatTimestamp(session.lastActivity) + " UTC",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                            }
+                            TextButton(onClick = { pendingDelete = session }) { Text("−") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    val target = pendingDelete
+    if (target != null) {
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Удалить чат?") },
+            text = { Text("«${target.title}» и его история будут удалены. Файлы проекта не затрагиваются.") },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    onDelete(target.id)
+                }) { Text("Удалить") }
+            },
+            dismissButton = { TextButton(onClick = { pendingDelete = null }) { Text("Отмена") } }
+        )
+    }
+}
