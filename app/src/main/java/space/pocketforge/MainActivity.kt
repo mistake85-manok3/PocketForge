@@ -155,11 +155,15 @@ private fun PocketForgeApp() {
         }
     }
 
-    val availability = ModelAvailabilityClient.resolve(catalog, modelId)
-
     // Модели для выбора: каталог провайдера, а если он недоступен — набор пресета.
     val presetForModel = ProviderPresets.detect(baseUrl)
-    val modelOptions = (catalog.models + presetForModel?.models?.map { it.id }.orEmpty()).distinct()
+    val modelOptions = (catalog.models + presetForModel.models.map { it.id }).distinct()
+
+    val availability = ModelAvailabilityClient.resolve(
+        catalog,
+        modelId,
+        presetForModel.models.map { it.id }
+    )
 
     val reloadCatalog: (String) -> Unit = { key ->
         if (!isCatalogLoading) {

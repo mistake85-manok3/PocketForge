@@ -38,8 +38,25 @@ class ModelAvailabilityClientTest {
     }
 
     @Test
+    fun `модель из списка провайдера доступна даже без каталога`() {
+        val empty = ModelCatalog(emptyList(), "Провайдер не предоставляет каталог моделей.")
+        val result = ModelAvailabilityClient.resolve(
+            empty, "deepseek-flash", listOf("deepseek-v4-pro", "deepseek-flash")
+        )
+        assertEquals(AvailabilityState.AVAILABLE, result.state)
+    }
+
+    @Test
+    fun `модель вне списка провайдера без каталога остаётся неизвестной`() {
+        val empty = ModelCatalog(emptyList(), "Провайдер не предоставляет каталог моделей.")
+        val result = ModelAvailabilityClient.resolve(empty, "gpt-4o", listOf("deepseek-flash"))
+        assertEquals(AvailabilityState.UNKNOWN, result.state)
+    }
+
+    @Test
     fun `каталог без моделей распознаётся как пустой`() {
         assertTrue(ModelCatalog(emptyList(), "").isEmpty)
         assertTrue(!catalog.isEmpty)
     }
 }
+
