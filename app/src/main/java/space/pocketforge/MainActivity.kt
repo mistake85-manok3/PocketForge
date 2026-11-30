@@ -26,6 +26,8 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -109,6 +111,14 @@ private fun PocketForgeApp() {
     var input by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Выбери провайдера и введи ключ, чтобы начать.") }
+    val snackbarHostState = remember { SnackbarHostState() }
+    var shownStatus by remember { mutableStateOf(status) }
+    LaunchedEffect(status) {
+        if (status != shownStatus) {
+            shownStatus = status
+            snackbarHostState.showSnackbar(status)
+        }
+    }
     var pendingProposals by remember { mutableStateOf<List<FileChangeProposal>>(emptyList()) }
     val journal = remember { AgentJournal(context) }
     val historyStore = remember { ChatHistoryStore(context) }
@@ -346,33 +356,31 @@ private fun PocketForgeApp() {
                 modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
-                Column(Modifier.padding(12.dp)) {
-                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                        Text(
-                            if (modelId.isBlank()) "Модель не выбрана" else "Модель: $modelId",
-                            modifier = Modifier.weight(1f)
-                        )
-                        if (modelOptions.isNotEmpty()) {
-                            ModelSelector(
-                                modelId = modelId,
-                                options = modelOptions,
-                                onSelect = {
-                                    modelId = it
-                                    preferences.modelId = it
-                                    status = "Модель изменена на $it."
-                                }
-                            )
-                        }
+                Row(
+                    modifier = Modifier.fillMaxWidth()
+                        .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    val availabilityDot = when (availability.state) {
+                        AvailabilityState.AVAILABLE -> "🟢"
+                        AvailabilityState.UNAVAILABLE -> "🔴"
+                        AvailabilityState.UNKNOWN -> "🟡"
                     }
                     Text(
-                        when (availability.state) {
-                            AvailabilityState.AVAILABLE -> "🟢 Модель доступна"
-                            AvailabilityState.UNAVAILABLE -> "🔴 Модель не найдена"
-                            AvailabilityState.UNKNOWN -> "🟡 Доступность не проверена"
-                        },
-                        style = MaterialTheme.typography.bodySmall
+                        "$availabilityDot Модель: ${modelId.ifBlank { "не выбрана" }}",
+                        modifier = Modifier.weight(1f)
                     )
-                    Text(status, style = MaterialTheme.typography.bodySmall)
+                    if (modelOptions.isNotEmpty()) {
+                        ModelSelector(
+                            modelId = modelId,
+                            options = modelOptions,
+                            onSelect = {
+                                modelId = it
+                                preferences.modelId = it
+                                status = "Модель изменена на $it."
+                            }
+                        )
+                    }
                 }
             }
 
@@ -405,6 +413,8 @@ private fun PocketForgeApp() {
                     )
                 }
             }
+
+            SnackbarHost(hostState = snackbarHostState)
 
             OutlinedTextField(
                 value = input,
@@ -488,7 +498,6 @@ private fun PocketForgeApp() {
             }
         }
     }
-
     if (pendingProposals.isNotEmpty()) {
         AlertDialog(
             onDismissRequest = { pendingProposals = emptyList() },
@@ -807,3 +816,5 @@ private fun SettingsScreen(
         }
     }
 }
+
+
