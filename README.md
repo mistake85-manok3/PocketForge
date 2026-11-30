@@ -6,10 +6,10 @@ PocketForge — нативная Android-среда для работы с об�
 
 ## Текущее состояние
 
-- **Версия приложения:** 0.3.6
-- **versionCode:** 9
+- **Версия приложения:** 0.4.0
+- **versionCode:** 10
 - **Application ID:** `space.pocketforge`
-- **Рабочая ветка:** `stage-3/search-reliability`
+- **Рабочая ветка:** `feature/provider-presets`
 - **Платформа:** Android 8.0 (API 26) и новее
 - **Язык интерфейса:** русский
 
@@ -22,18 +22,22 @@ PocketForge — нативная Android-среда для работы с об�
 - OpenAI-compatible Chat Completions API.
 - Anthropic Messages API.
 - Потоковые ответы через SSE.
+- Пресеты провайдеров: DeepSeek Harness (Freepay), DeepSeek (OpenAI и Anthropic Messages), Freepay Anthropic.
 - Ручная настройка Base URL, ID модели и протокола.
-- Проверка наличия модели в OpenAI-совместимом каталоге `/v1/models` (если провайдер его предоставляет).
+- Загрузка списка моделей с провайдера через `/v1/models` по адресу и ключу.
+- Выбор модели из загруженного каталога в настройках и в окне чата.
 - Сохранение настроек подключения.
 
-Проверенные адреса Freepay по умолчанию:
+Проверенные адреса провайдеров:
 
-| Протокол | Base URL |
-|---|---|
-| OpenAI-compatible | `https://api.freepay.space/v1` |
-| Anthropic Messages | `https://api.freepay.space` |
+| Провайдер | Протокол | Base URL | Модели |
+|---|---|---|---|
+| Freepay | OpenAI-compatible | `https://api.freepay.space/v1` | по каталогу |
+| Freepay | Anthropic Messages | `https://api.freepay.space` | по каталогу |
+| DeepSeek | OpenAI-compatible | `https://api.deepseek.com/v1` | `deepseek-v4-pro`, `deepseek-flash` |
+| DeepSeek | Anthropic Messages | `https://api.deepseek.com` | `deepseek-v4-pro`, `deepseek-flash` |
 
-Наличие проверки каталога моделей не означает, что такой каталог поддерживает каждый API-шлюз. При невозможности проверки результат должен трактоваться как неизвестный, а не как доказанное отсутствие модели.
+Наличие проверки каталога моделей не означает, что такой каталог поддерживает каждый API-шлюз. При невозможности загрузки каталога остаются модели пресета и ручной ввод; результат трактуется как неизвестный, а не как доказанное отсутствие модели.
 
 ### Проекты и редактор
 

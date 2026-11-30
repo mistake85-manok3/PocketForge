@@ -9,6 +9,8 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -20,6 +22,8 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -49,7 +53,10 @@ import space.pocketforge.ai.OpenAiCompatibleClient
 import space.pocketforge.ai.AvailabilityState
 import space.pocketforge.ai.ModelAvailability
 import space.pocketforge.ai.ModelAvailabilityClient
+import space.pocketforge.ai.ModelCatalog
 import space.pocketforge.data.AppPreferences
+import space.pocketforge.data.ProviderPreset
+import space.pocketforge.data.ProviderPresets
 import space.pocketforge.security.EncryptedSecretStore
 import space.pocketforge.security.SettingsBackupManager
 import space.pocketforge.workspace.WorkspaceScreen
@@ -87,23 +94,51 @@ private fun PocketForgeApp() {
     var baseUrl by remember { mutableStateOf(preferences.baseUrl) }
     var modelId by remember { mutableStateOf(preferences.modelId) }
     var protocol by remember { mutableStateOf(preferences.protocol) }
-    var availability by remember { mutableStateOf(ModelAvailability(AvailabilityState.UNKNOWN, "Проверка ещё не выполнялась.")) }
-    var isCheckingAvailability by remember { mutableStateOf(false) }
+    var catalog by remember { mutableStateOf(ModelCatalog(emptyList(), "Список моделей ещё не загружен.")) }
+    var isCatalogLoading by remember { mutableStateOf(false) }
     var apiKey by remember { mutableStateOf(secretStore.readApiKey().orEmpty()) }
     val backupManager = remember { SettingsBackupManager(context) }
     var draftKey by remember { mutableStateOf(apiKey) }
     var input by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
-    var status by remember { mutableStateOf("Настрой подключение к Freepay, чтобы начать.") }
+    var status by remember { mutableStateOf("Выбери провайдера и введи ключ, чтобы начать.") }
     val messages = remember { mutableStateListOf<ChatMessage>() }
     val selectedMessageIndices = remember { mutableStateListOf<Int>() }
     val isSelectionMode = selectedMessageIndices.isNotEmpty()
 
+    val availability = ModelAvailabilityClient.resolve(catalog, modelId)
+
+    // Модели для выбора: каталог провайдера, а если он недоступен — набор пресета.
+    val presetForModel = ProviderPresets.detect(protocol, baseUrl)
+    val modelOptions = (catalog.models + presetForModel?.models?.map { it.id }.orEmpty()).distinct()
+
+    val reloadCatalog: (String) -> Unit = { key ->
+        if (!isCatalogLoading) {
+            isCatalogLoading = true
+            scope.launch {
+                catalog = availabilityClient.fetchCatalog(baseUrl, key)
+                isCatalogLoading = false
+            }
+        }
+    }
+
+    // Загружаем каталог при запуске, чтобы модели можно было выбирать прямо в чате.
+    LaunchedEffect(Unit) {
+        if (apiKey.isNotBlank()) {
+            isCatalogLoading = true
+            catalog = availabilityClient.fetchCatalog(baseUrl, apiKey)
+            isCatalogLoading = false
+        }
+    }
+
     LaunchedEffect(showSettings) {
-        if (showSettings && apiKey.isNotBlank() && modelId.isNotBlank() && !isCheckingAvailability) {
-            isCheckingAvailability = true
-            availability = availabilityClient.check(baseUrl, apiKey, modelId)
-            isCheckingAvailability = false
+        if (showSettings) {
+            if (presetForModel != null && modelId.isBlank()) {
+                modelId = ProviderPresets.suggestModel(presetForModel, modelId)
+            }
+            if (catalog.isEmpty && apiKey.isNotBlank() && !isCatalogLoading) {
+                reloadCatalog(apiKey)
+            }
         }
     }
 
@@ -119,23 +154,26 @@ private fun PocketForgeApp() {
             modelId = modelId,
             onModelIdChange = { modelId = it },
             protocol = protocol,
-            onProtocolChange = {
-                protocol = it
-                baseUrl = if (it == "anthropic") "https://api.freepay.space" else "https://api.freepay.space/v1"
+            preset = ProviderPresets.detect(protocol, baseUrl),
+            onPresetSelect = { selected ->
+                protocol = selected.protocol
+                baseUrl = selected.baseUrl
+                modelId = ProviderPresets.suggestModel(selected, modelId)
+            },
+            onProtocolChange = { newProtocol ->
+                val currentPreset = ProviderPresets.detect(protocol, baseUrl)
+                protocol = newProtocol
+                if (currentPreset != null) {
+                    ProviderPresets.all.firstOrNull { it.protocol == newProtocol }?.let { baseUrl = it.baseUrl }
+                }
             },
             apiKey = draftKey,
             onApiKeyChange = { draftKey = it },
             availability = availability,
-            isCheckingAvailability = isCheckingAvailability,
-            onCheckAvailability = {
-                if (!isCheckingAvailability) {
-                    isCheckingAvailability = true
-                    scope.launch {
-                        availability = availabilityClient.check(baseUrl, draftKey, modelId)
-                        isCheckingAvailability = false
-                    }
-                }
-            },
+            catalog = catalog,
+            isCatalogLoading = isCatalogLoading,
+            modelOptions = modelOptions,
+            onReloadCatalog = { reloadCatalog(draftKey) },
             onSave = {
                 preferences.baseUrl = baseUrl
                 preferences.modelId = modelId
@@ -164,7 +202,7 @@ private fun PocketForgeApp() {
                         protocol = preferences.protocol
                         apiKey = secretStore.readApiKey().orEmpty()
                         draftKey = apiKey
-                        availability = ModelAvailability(AvailabilityState.UNKNOWN, "Настройки восстановлены. Проверь модель.")
+                        catalog = ModelCatalog(emptyList(), "Настройки восстановлены. Обнови список моделей.")
                         status = "Настройки восстановлены."
                     } catch (error: Exception) {
                         status = "Не удалось восстановить настройки: ${error.message ?: "ошибка"}"
@@ -227,7 +265,23 @@ private fun PocketForgeApp() {
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
             ) {
                 Column(Modifier.padding(12.dp)) {
-                    Text(if (modelId.isBlank()) "Модель не выбрана" else "Модель: $modelId")
+                    Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                        Text(
+                            if (modelId.isBlank()) "Модель не выбрана" else "Модель: $modelId",
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (modelOptions.isNotEmpty()) {
+                            ModelSelector(
+                                modelId = modelId,
+                                options = modelOptions,
+                                onSelect = {
+                                    modelId = it
+                                    preferences.modelId = it
+                                    status = "Модель изменена на $it."
+                                }
+                            )
+                        }
+                    }
                     Text(
                         when (availability.state) {
                             AvailabilityState.AVAILABLE -> "🟢 Модель доступна"
@@ -385,6 +439,30 @@ private fun MessageBubble(
 }
 
 @Composable
+private fun ModelSelector(
+    modelId: String,
+    options: List<String>,
+    onSelect: (String) -> Unit
+) {
+    var expanded by remember { mutableStateOf(false) }
+    Box {
+        TextButton(onClick = { expanded = true }) { Text("Выбрать ▾") }
+        DropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
+            options.forEach { id ->
+                DropdownMenuItem(
+                    text = { Text(if (id == modelId) "✓ $id" else id) },
+                    onClick = {
+                        onSelect(id)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
 private fun SettingsScreen(
     baseUrl: String,
     onBaseUrlChange: (String) -> Unit,
@@ -392,11 +470,15 @@ private fun SettingsScreen(
     onModelIdChange: (String) -> Unit,
     protocol: String,
     onProtocolChange: (String) -> Unit,
+    preset: ProviderPreset?,
+    onPresetSelect: (ProviderPreset) -> Unit,
     apiKey: String,
     onApiKeyChange: (String) -> Unit,
     availability: ModelAvailability,
-    isCheckingAvailability: Boolean,
-    onCheckAvailability: () -> Unit,
+    catalog: ModelCatalog,
+    isCatalogLoading: Boolean,
+    modelOptions: List<String>,
+    onReloadCatalog: () -> Unit,
     onExportSettings: (Uri, String) -> Unit,
     onImportSettings: (Uri, String) -> Unit,
     onSave: () -> Unit,
@@ -416,7 +498,8 @@ private fun SettingsScreen(
     }
 
     Column(
-        modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp),
+        modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()
+            .verticalScroll(rememberScrollState()).padding(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         Row(horizontalArrangement = Arrangement.SpaceBetween) {
@@ -424,7 +507,19 @@ private fun SettingsScreen(
             Spacer(Modifier.weight(1f))
             TextButton(onClick = onBack) { Text("Назад") }
         }
-        Text("Провайдер: Freepay", style = MaterialTheme.typography.titleMedium)
+        Text("Провайдер", style = MaterialTheme.typography.titleMedium)
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            ProviderPresets.all.forEach { item ->
+                TextButton(onClick = { onPresetSelect(item) }) {
+                    Text(if (preset?.id == item.id) "✓ ${item.title}" else item.title)
+                }
+            }
+        }
+        Text(
+            if (preset == null) "Свой адрес API: пресет не выбран." else preset.hint,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
         Text("Протокол")
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             TextButton(onClick = { onProtocolChange("openai") }) { Text(if (protocol == "openai") "✓ OpenAI" else "OpenAI") }
@@ -435,7 +530,7 @@ private fun SettingsScreen(
             onValueChange = onBaseUrlChange,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Адрес API") },
-            supportingText = { Text(if (protocol == "anthropic") "Anthropic API: https://api.freepay.space" else "OpenAI API: https://api.freepay.space/v1") },
+            supportingText = { Text(preset?.hint ?: "Проверь адрес API и протокол") },
             singleLine = true
         )
         OutlinedTextField(
@@ -443,14 +538,33 @@ private fun SettingsScreen(
             onValueChange = onModelIdChange,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("ID модели") },
-            placeholder = { Text("Например, ID из кабинета Freepay") },
+            placeholder = { Text("Например, deepseek-v4-pro") },
             singleLine = true
         )
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Text(
+                if (catalog.isEmpty) "Список моделей не загружен" else "Моделей в каталоге: ${catalog.models.size}",
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.weight(1f)
+            )
+            if (modelOptions.isNotEmpty()) {
+                ModelSelector(modelId = modelId, options = modelOptions, onSelect = onModelIdChange)
+            }
+        }
+        if (preset != null && preset.models.isNotEmpty()) {
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                preset.models.forEach { model ->
+                    TextButton(onClick = { onModelIdChange(model.id) }) {
+                        Text(if (modelId == model.id) "✓ ${model.title}" else model.title)
+                    }
+                }
+            }
+        }
         OutlinedTextField(
             value = apiKey,
             onValueChange = onApiKeyChange,
             modifier = Modifier.fillMaxWidth(),
-            label = { Text("API-ключ Freepay") },
+            label = { Text(preset?.keyLabel ?: "API-ключ") },
             visualTransformation = PasswordVisualTransformation(),
             singleLine = true
         )
@@ -460,8 +574,9 @@ private fun SettingsScreen(
             AvailabilityState.UNKNOWN -> "🟡"
         }
         Text("$availabilityDot ${availability.message}", style = MaterialTheme.typography.bodySmall)
-        Button(onClick = onCheckAvailability, modifier = Modifier.fillMaxWidth(), enabled = !isCheckingAvailability) {
-            Text(if (isCheckingAvailability) "Проверяем модель…" else "Проверить доступность модели")
+        Text(catalog.message, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Button(onClick = onReloadCatalog, modifier = Modifier.fillMaxWidth(), enabled = !isCatalogLoading) {
+            Text(if (isCatalogLoading) "Загружаем список моделей…" else "Обновить список моделей")
         }
         Text(
             "Ключ хранится в зашифрованном виде с использованием Android Keystore. Не отправляй его в чат и не добавляй в исходники.",

@@ -11,7 +11,18 @@ enum class AvailabilityState { AVAILABLE, UNAVAILABLE, UNKNOWN }
 
 data class ModelAvailability(val state: AvailabilityState, val message: String)
 
-/** Checks the provider's OpenAI-compatible model catalogue. */
+/** Каталог моделей, полученный от провайдера по адресу API и ключу. */
+data class ModelCatalog(
+    val models: List<String>,
+    val message: String
+) {
+    val isEmpty: Boolean get() = models.isEmpty()
+}
+
+/**
+ * Загружает каталог моделей у провайдера через OpenAI-совместимый `/v1/models`
+ * и определяет доступность выбранной модели без повторного запроса.
+ */
 class ModelAvailabilityClient {
     private val http = OkHttpClient.Builder()
         .connectTimeout(12, TimeUnit.SECONDS)
@@ -19,14 +30,14 @@ class ModelAvailabilityClient {
         .callTimeout(20, TimeUnit.SECONDS)
         .build()
 
-    suspend fun check(baseUrl: String, apiKey: String, modelId: String): ModelAvailability =
+    suspend fun fetchCatalog(baseUrl: String, apiKey: String): ModelCatalog =
         withContext(Dispatchers.IO) {
-            if (apiKey.isBlank() || modelId.isBlank()) {
-                return@withContext ModelAvailability(AvailabilityState.UNKNOWN, "Укажи API-ключ и ID модели.")
+            if (apiKey.isBlank()) {
+                return@withContext ModelCatalog(emptyList(), "Укажи API-ключ, чтобы загрузить модели.")
             }
             val normalizedBase = baseUrl.trim().trimEnd('/').removeSuffix("/v1")
             if (!normalizedBase.startsWith("https://")) {
-                return@withContext ModelAvailability(AvailabilityState.UNKNOWN, "Для проверки требуется HTTPS.")
+                return@withContext ModelCatalog(emptyList(), "Для загрузки моделей требуется HTTPS.")
             }
 
             val request = Request.Builder()
@@ -39,27 +50,50 @@ class ModelAvailabilityClient {
                 http.newCall(request).execute().use { response ->
                     if (!response.isSuccessful) {
                         val message = when (response.code) {
-                            401, 403 -> "Не удалось проверить: проверь API-ключ или права доступа."
-                            404 -> "Провайдер не предоставляет каталог моделей."
-                            else -> "Сервер временно не ответил (${response.code})."
+                            401, 403 -> "Не удалось получить модели: проверь API-ключ или права доступа."
+                            404 -> "Провайдер не предоставляет каталог моделей — впиши ID вручную."
+                            else -> "Сервер не отдал список моделей (${response.code})."
                         }
-                        return@withContext ModelAvailability(AvailabilityState.UNKNOWN, message)
+                        return@withContext ModelCatalog(emptyList(), message)
                     }
                     val body = response.body?.string()
-                        ?: return@withContext ModelAvailability(AvailabilityState.UNKNOWN, "Сервер вернул пустой список моделей.")
-                    val data = JSONObject(body).optJSONArray("data")
-                        ?: return@withContext ModelAvailability(AvailabilityState.UNKNOWN, "Ответ сервера не содержит каталог моделей.")
-                    val found = (0 until data.length()).any { index ->
-                        data.optJSONObject(index)?.optString("id") == modelId
+                        ?: return@withContext ModelCatalog(emptyList(), "Сервер вернул пустой ответ.")
+                    val ids = parseModelIds(body)
+                    if (ids.isEmpty()) {
+                        ModelCatalog(emptyList(), "Каталог провайдера пуст — впиши ID модели вручную.")
+                    } else {
+                        ModelCatalog(ids, "Загружено моделей: ${ids.size}.")
                     }
-                    if (found) ModelAvailability(AvailabilityState.AVAILABLE, "Модель найдена в каталоге провайдера.")
-                    else ModelAvailability(AvailabilityState.UNAVAILABLE, "Модель не найдена в каталоге провайдера.")
                 }
             } catch (error: Exception) {
-                ModelAvailability(
-                    AvailabilityState.UNKNOWN,
-                    error.message?.take(180)?.let { "Не удалось связаться с API: $it" } ?: "Не удалось связаться с API."
+                ModelCatalog(
+                    emptyList(),
+                    error.message?.take(180)?.let { "Не удалось связаться с API: $it" }
+                        ?: "Не удалось связаться с API."
                 )
             }
         }
+
+    companion object {
+        /** Разбирает ответ `/v1/models` в отсортированный список ID. */
+        fun parseModelIds(body: String): List<String> {
+            val data = try {
+                JSONObject(body).optJSONArray("data")
+            } catch (_: Exception) {
+                null
+            } ?: return emptyList()
+            val ids = (0 until data.length()).mapNotNull { index ->
+                data.optJSONObject(index)?.optString("id")?.takeIf { it.isNotBlank() }
+            }
+            return ids.distinct().sorted()
+        }
+
+        /** Доступность модели по уже загруженному каталогу, без сетевого запроса. */
+        fun resolve(catalog: ModelCatalog, modelId: String): ModelAvailability = when {
+            modelId.isBlank() -> ModelAvailability(AvailabilityState.UNKNOWN, "Модель не выбрана.")
+            catalog.isEmpty -> ModelAvailability(AvailabilityState.UNKNOWN, catalog.message)
+            modelId in catalog.models -> ModelAvailability(AvailabilityState.AVAILABLE, "Модель доступна.")
+            else -> ModelAvailability(AvailabilityState.UNAVAILABLE, "Модели нет в каталоге провайдера.")
+        }
+    }
 }

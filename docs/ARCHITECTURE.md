@@ -35,7 +35,7 @@ Room не подключён в текущем Version Catalog и зависим
 - AndroidX DocumentFile 1.0.1.
 - Java/Kotlin JVM target 17.
 
-Android-параметры приложения: namespace/applicationId `space.pocketforge`, minSdk 26, compileSdk/targetSdk 35. Текущая версия — 0.3.6 (versionCode 9).
+Android-параметры приложения: namespace/applicationId `space.pocketforge`, minSdk 26, compileSdk/targetSdk 35. Текущая версия — 0.4.0 (versionCode 10).
 
 ## 4. Основные компоненты
 
@@ -73,10 +73,15 @@ Android-параметры приложения: namespace/applicationId `space.
 
 ## 5. Провайдеры
 
+Приложение поддерживает несколько провайдеров через пресеты (`ProviderPresets`): DeepSeek Harness (шлюз Freepay), DeepSeek (OpenAI-совместимый), DeepSeek (Anthropic Messages) и Freepay Anthropic. Пресет подставляет протокол, адрес API и предлагаемые модели; адрес и ID модели остаются редактируемыми.
+
+Список моделей загружается с провайдера через OpenAI-совместимый `GET /v1/models` по введённым адресу и ключу (`ModelAvailabilityClient.fetchCatalog`). Полученный каталог показывается в настройках и в окне чата, где модель переключается без повторного ввода ID. Если каталог недоступен, остаются модели пресета и ручной ввод.
+
 Проверенные значения Freepay по умолчанию:
 
 - OpenAI-compatible Base URL: `https://api.freepay.space/v1`.
 - Anthropic Base URL: `https://api.freepay.space`.
+- Официальный DeepSeek: `https://api.deepseek.com/v1` (OpenAI) и `https://api.deepseek.com` (Messages), модели `deepseek-v4-pro` и `deepseek-flash`.
 
 Пользователь задаёт Base URL, API key, протокол и model ID. Не каждый шлюз поддерживает каталог моделей. Необходимо различать «модель отсутствует» и «проверка невозможна».
 
