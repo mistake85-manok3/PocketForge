@@ -6,8 +6,8 @@ PocketForge — нативная Android-среда для работы с об�
 
 ## Текущее состояние
 
-- **Версия приложения:** 0.7.3
-- **versionCode:** 22
+- **Версия приложения:** 0.7.4
+- **versionCode:** 23
 - **Application ID:** `space.pocketforge`
 - **Рабочая ветка:** `feature/provider-presets`
 - **Платформа:** Android 8.0 (API 26) и новее
