@@ -35,7 +35,7 @@ Room не подключён в текущем Version Catalog и зависим
 - AndroidX DocumentFile 1.0.1.
 - Java/Kotlin JVM target 17.
 
-Android-параметры приложения: namespace/applicationId `space.pocketforge`, minSdk 26, compileSdk/targetSdk 35. Текущая версия — 0.4.1 (versionCode 11).
+Android-параметры приложения: namespace/applicationId `space.pocketforge`, minSdk 26, compileSdk/targetSdk 35. Текущая версия — 0.4.2 (versionCode 12).
 
 ## 4. Основные компоненты
 
@@ -73,7 +73,7 @@ Android-параметры приложения: namespace/applicationId `space.
 
 ## 5. Провайдеры
 
-Приложение поддерживает любого провайдера: основной режим — «Свой провайдер», где пользователь вводит адрес API и ключ, а список моделей приходит из каталога провайдера. Для удобства есть пресеты (`ProviderPresets`) известных провайдеров: DeepSeek (OpenAI-совместимый) и DeepSeek (Anthropic Messages). Пресет подставляет протокол, адрес API и предлагаемые модели; адрес и ID модели остаются редактируемыми.
+Приложение поддерживает любого провайдера: основной режим — «Свой провайдер», где пользователь вводит адрес API и ключ, а список моделей приходит из каталога провайдера. Для удобства есть пресет `ProviderPresets` для DeepSeek: один провайдер, у которого протокол переключается отдельно, а адрес подставляется под выбранный диалект. Пресет подставляет протокол, адрес API и предлагаемые модели; адрес и ID модели остаются редактируемыми.
 
 Список моделей загружается с провайдера через OpenAI-совместимый `GET /v1/models` по введённым адресу и ключу (`ModelAvailabilityClient.fetchCatalog`). Полученный каталог показывается в настройках и в окне чата, где модель переключается без повторного ввода ID. Если каталог недоступен, остаются модели пресета и ручной ввод.
 
@@ -81,7 +81,7 @@ Android-параметры приложения: namespace/applicationId `space.
 
 - OpenAI-compatible Base URL: `https://api.freepay.space/v1`.
 - Anthropic Base URL: `https://api.freepay.space`.
-- Официальный DeepSeek: `https://api.deepseek.com/v1` (OpenAI) и `https://api.deepseek.com` (Messages), модели `deepseek-v4-pro` и `deepseek-flash`.
+- Официальный DeepSeek: `https://api.deepseek.com` для OpenAI-совместимого протокола и `https://api.deepseek.com/anthropic` для Anthropic Messages, модели `deepseek-v4-pro` и `deepseek-flash`.
 
 Пользователь задаёт Base URL, API key, протокол и model ID. Не каждый шлюз поддерживает каталог моделей. Необходимо различать «модель отсутствует» и «проверка невозможна».
 
@@ -120,3 +120,5 @@ Android-параметры приложения: namespace/applicationId `space.
 - Android Bridge / ADB как отдельная последующая интеграция.
 
 Все изменяющие и исполняемые действия должны проходить через типизированные инструменты, проверку области доступа и явное подтверждение пользователя.
+
+

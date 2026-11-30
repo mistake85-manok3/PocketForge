@@ -109,7 +109,7 @@ private fun PocketForgeApp() {
     val availability = ModelAvailabilityClient.resolve(catalog, modelId)
 
     // Модели для выбора: каталог провайдера, а если он недоступен — набор пресета.
-    val presetForModel = ProviderPresets.detect(protocol, baseUrl)
+    val presetForModel = ProviderPresets.detect(baseUrl)
     val modelOptions = (catalog.models + presetForModel?.models?.map { it.id }.orEmpty()).distinct()
 
     val reloadCatalog: (String) -> Unit = { key ->
@@ -164,17 +164,17 @@ private fun PocketForgeApp() {
                     catalog = ModelCatalog(emptyList(), "Введи адрес API и ключ, затем обнови список моделей.")
                 } else {
                     protocol = selected.protocol
-                    baseUrl = selected.baseUrl
+                    baseUrl = selected.baseUrlFor(selected.protocol) ?: selected.baseUrl
                     modelId = ProviderPresets.suggestModel(selected, modelId)
                 }
             },
             onProtocolChange = { newProtocol ->
-                val currentPreset = ProviderPresets.detect(protocol, baseUrl)
+                // Протокол — это диалект провайдера: у известного пресета берём его адрес,
+                // у «Своего провайдера» введённый вручную адрес не трогаем.
+                val currentPreset = ProviderPresets.detect(baseUrl)
                 protocol = newProtocol
                 if (currentPreset.id != ProviderPresets.CUSTOM_ID) {
-                    ProviderPresets.all
-                        .firstOrNull { it.protocol == newProtocol && it.id != ProviderPresets.CUSTOM_ID }
-                        ?.let { baseUrl = it.baseUrl }
+                    currentPreset.baseUrlFor(newProtocol)?.let { baseUrl = it }
                 }
             },
             apiKey = draftKey,
