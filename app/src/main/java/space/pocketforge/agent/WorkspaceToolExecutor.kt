@@ -5,11 +5,25 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
+import space.pocketforge.workspace.FileChangeKind
+import space.pocketforge.workspace.FileChangeProposal
+import space.pocketforge.workspace.WorkspacePaths
 import java.io.IOException
 
-data class ToolExecutionResult(val tool: String, val path: String?, val content: String)
+data class ToolExecutionResult(
+    val tool: String,
+    val path: String?,
+    val content: String,
+    val proposal: FileChangeProposal? = null
+)
 
-/** Executes bounded, read-only operations inside the user's selected SAF tree. */
+/**
+ * Выполняет ограниченные операции внутри выбранной пользователем SAF-папки.
+ *
+ * Инструменты чтения выполняются сразу. Инструменты записи не меняют файлы:
+ * они формируют [FileChangeProposal], который применяется только после
+ * подтверждения пользователем.
+ */
 class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
     private val resolver = context.contentResolver
     private val root = DocumentFile.fromTreeUri(context, rootUri)
@@ -43,7 +57,88 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
             ToolExecutionResult(tool, path, bytes.toString(Charsets.UTF_8).take(MAX_FILE_CHARS))
         }
         "search_files" -> searchFiles(arguments)
-        else -> throw IOException("Неизвестный инструмент. Разрешены только list_files, read_file и search_files.")
+        "create_file" -> proposeCreate(arguments)
+        "update_file" -> proposeUpdate(arguments)
+        "delete_file" -> proposeDelete(arguments)
+        else -> throw IOException(
+            "Неизвестный инструмент. Разрешены list_files, read_file, search_files, create_file, update_file и delete_file."
+        )
+    }
+
+    private fun proposeCreate(arguments: JSONObject): ToolExecutionResult {
+        val path = arguments.optString("path", "").trim()
+        val content = arguments.optString("content", "")
+        if (path.isBlank()) throw IOException("Укажи путь нового файла.")
+        if (content.length > MAX_WRITE_CHARS) {
+            throw IOException("Содержимое больше лимита ${MAX_WRITE_CHARS / 1000} тыс. символов.")
+        }
+        val segments = segmentsOf(path)
+        if (segments.isEmpty()) throw IOException("Укажи имя файла.")
+        val parent = resolveDirectory(segments.dropLast(1))
+        val name = segments.last()
+        if (parent.findFile(name) != null) throw IOException("Файл уже существует: $path")
+        val proposal = FileChangeProposal(FileChangeKind.CREATE, path, newContent = content)
+        return ToolExecutionResult(
+            "create_file", path,
+            "Создано предложение создать файл $path. Файл ещё НЕ создан: он появится только после подтверждения пользователем. Не утверждай, что файл уже существует.",
+            proposal
+        )
+    }
+
+    private fun proposeUpdate(arguments: JSONObject): ToolExecutionResult {
+        val path = arguments.optString("path", "").trim()
+        val content = arguments.optString("content", "")
+        if (path.isBlank()) throw IOException("Укажи путь файла.")
+        if (content.length > MAX_WRITE_CHARS) {
+            throw IOException("Содержимое больше лимита ${MAX_WRITE_CHARS / 1000} тыс. символов.")
+        }
+        val file = resolve(path)
+        if (!file.isFile) throw IOException("Указанный путь не является файлом.")
+        val original = readTextOf(file)
+        if (original == content) throw IOException("Предложенное содержимое совпадает с текущим: файл $path.")
+        val proposal = FileChangeProposal(FileChangeKind.UPDATE, path, newContent = content, originalContent = original)
+        return ToolExecutionResult(
+            "update_file", path,
+            "Создано предложение изменить файл $path. Файл ещё НЕ изменён: изменение применится только после подтверждения пользователем.",
+            proposal
+        )
+    }
+
+    private fun proposeDelete(arguments: JSONObject): ToolExecutionResult {
+        val path = arguments.optString("path", "").trim()
+        if (path.isBlank()) throw IOException("Укажи путь файла.")
+        val file = resolve(path)
+        if (!file.isFile) throw IOException("Указанный путь не является файлом.")
+        val proposal = FileChangeProposal(FileChangeKind.DELETE, path)
+        return ToolExecutionResult(
+            "delete_file", path,
+            "Создано предложение удалить файл $path. Файл ещё НЕ удалён: удаление применится только после подтверждения пользователем.",
+            proposal
+        )
+    }
+
+    private fun segmentsOf(path: String): List<String> = try {
+        WorkspacePaths.segments(path)
+    } catch (error: IllegalArgumentException) {
+        throw IOException(error.message ?: "Некорректный путь.")
+    }
+
+    private fun resolveDirectory(segments: List<String>): DocumentFile {
+        var current = root
+        for (part in segments) {
+            if (!current.isDirectory) throw IOException("Промежуточный элемент пути не является папкой.")
+            current = current.findFile(part)
+                ?: throw IOException("Папка не найдена: ${segments.joinToString("/")}")
+        }
+        return current
+    }
+
+    private fun readTextOf(file: DocumentFile): String {
+        if (file.length() > MAX_FILE_BYTES) throw IOException("Файл превышает лимит 256 КБ.")
+        val bytes = resolver.openInputStream(file.uri)?.use { readBounded(it, MAX_FILE_BYTES) }
+            ?: throw IOException("Не удалось прочитать файл.")
+        if (bytes.any { it == 0.toByte() }) throw IOException("Похоже, это бинарный файл; изменение пропущено.")
+        return bytes.toString(Charsets.UTF_8)
     }
 
     private fun searchFiles(arguments: JSONObject): ToolExecutionResult {
@@ -189,12 +284,8 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
     }
 
     private fun resolve(rawPath: String): DocumentFile {
-        val normalized = rawPath.trim().replace('\\', '/').trim('/')
-        if (normalized.isEmpty()) return root
-        val parts = normalized.split('/')
-        if (parts.any { it.isBlank() || it == "." || it == ".." || it.startsWith(".") }) {
-            throw IOException("Скрытые и служебные файлы недоступны агенту.")
-        }
+        val parts = segmentsOf(rawPath)
+        if (parts.isEmpty()) return root
         var current = root
         for (part in parts) {
             if (!current.isDirectory) throw IOException("Промежуточный элемент пути не является папкой.")
@@ -224,6 +315,7 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
         const val MAX_LIST_ITEMS = 200
         const val MAX_FILE_BYTES = 256 * 1024
         const val MAX_FILE_CHARS = 120_000
+        const val MAX_WRITE_CHARS = 100_000
         const val MAX_SEARCH_FILES = 1_000
         const val MAX_SEARCH_DEPTH = 12
         const val MAX_TOTAL_BYTES = 64L * 1024 * 1024

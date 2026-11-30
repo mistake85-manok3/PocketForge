@@ -32,22 +32,105 @@ class WorkspaceRepository(private val context: Context) {
             }
     }
 
-    fun readText(fileUri: Uri, maxBytes: Int = 2 * 1024 * 1024): String {
+    fun readText(fileUri: Uri, maxBytes: Int = MAX_EDITOR_BYTES): String {
         val file = DocumentFile.fromSingleUri(context, fileUri)
             ?: throw IOException("Не удалось открыть файл.")
         if (!file.isFile) throw IOException("Это не файл.")
-        if (file.length() > maxBytes) throw IOException("Файл слишком большой для встроенного редактора (лимит 2 МБ).")
-        val bytes = context.contentResolver.openInputStream(fileUri)?.use { it.readBytes() }
-            ?: throw IOException("Не удалось прочитать файл.")
-        if (bytes.size > maxBytes) throw IOException("Файл слишком большой для встроенного редактора (лимит 2 МБ).")
-        return bytes.toString(Charsets.UTF_8)
+        return readTextOf(file, maxBytes)
     }
 
     fun createTextFile(directoryUri: Uri, name: String, content: String = ""): Uri {
-        val safeName = validateName(name)
         val directory = DocumentFile.fromTreeUri(context, directoryUri)
             ?: throw IOException("Не удалось открыть папку.")
         if (!directory.isDirectory) throw IOException("Выбранный объект не является папкой.")
+        return createIn(directory, name, content)
+    }
+
+    fun writeTextWithBackup(fileUri: Uri, parentUri: Uri, content: String) {
+        val file = DocumentFile.fromSingleUri(context, fileUri)
+            ?: throw IOException("Не удалось открыть файл.")
+        if (!file.isFile) throw IOException("Это не файл.")
+        val parent = DocumentFile.fromTreeUri(context, parentUri)
+            ?: throw IOException("Не удалось определить папку файла.")
+        writeIn(file, parent, content)
+    }
+
+    /** Удаляет файл, предварительно сохранив его содержимое в `.pocketforge-backups`. */
+    fun deleteFileWithBackup(fileUri: Uri, parentUri: Uri) {
+        val file = DocumentFile.fromSingleUri(context, fileUri)
+            ?: throw IOException("Не удалось открыть файл.")
+        if (!file.isFile) throw IOException("Это не файл.")
+        val parent = DocumentFile.fromTreeUri(context, parentUri)
+            ?: throw IOException("Не удалось определить папку файла.")
+        deleteIn(file, parent)
+    }
+
+    /** Удаляет только пустую папку: непустые не трогаем, чтобы не потерять данные. */
+    fun deleteEmptyDirectory(directoryUri: Uri) {
+        val directory = DocumentFile.fromTreeUri(context, directoryUri)
+            ?: throw IOException("Не удалось открыть папку.")
+        if (!directory.isDirectory) throw IOException("Это не папка.")
+        if (directory.listFiles().isNotEmpty()) {
+            throw IOException("Папка не пуста: удали или перенеси вложенные файлы.")
+        }
+        if (!directory.delete()) throw IOException("Не удалось удалить папку.")
+    }
+
+    /**
+     * Применяет подтверждённое предложение агента.
+     * Возвращает короткое описание результата для журнала и сообщения пользователю.
+     */
+    fun applyProposal(rootUri: Uri, proposal: FileChangeProposal): String {
+        val root = DocumentFile.fromTreeUri(context, rootUri)
+            ?: throw IOException("Не удалось открыть папку проекта.")
+        val segments = try {
+            WorkspacePaths.segments(proposal.path)
+        } catch (error: IllegalArgumentException) {
+            throw IOException(error.message ?: "Некорректный путь.")
+        }
+        if (segments.isEmpty()) throw IOException("Не указан путь файла.")
+        val parent = resolveDirectory(root, segments.dropLast(1))
+        val name = segments.last()
+
+        return when (proposal.kind) {
+            FileChangeKind.CREATE -> {
+                if (parent.findFile(name) != null) throw IOException("Файл уже существует: ${proposal.path}")
+                createIn(parent, name, proposal.newContent.orEmpty())
+                "создан ${proposal.path}"
+            }
+            FileChangeKind.UPDATE -> {
+                val file = parent.findFile(name) ?: throw IOException("Файл не найден: ${proposal.path}")
+                if (!file.isFile) throw IOException("Это не файл: ${proposal.path}")
+                val expected = proposal.originalContent
+                    ?: throw IOException("Нет исходного состояния файла: ${proposal.path}")
+                val current = readTextOf(file, MAX_EDITOR_BYTES)
+                if (current != expected) {
+                    throw IOException("Файл изменился после подготовки предложения: ${proposal.path}")
+                }
+                writeIn(file, parent, proposal.newContent.orEmpty())
+                "изменён ${proposal.path}"
+            }
+            FileChangeKind.DELETE -> {
+                val file = parent.findFile(name) ?: throw IOException("Файл не найден: ${proposal.path}")
+                if (!file.isFile) throw IOException("Это не файл: ${proposal.path}")
+                deleteIn(file, parent)
+                "удалён ${proposal.path}"
+            }
+        }
+    }
+
+    private fun resolveDirectory(root: DocumentFile, segments: List<String>): DocumentFile {
+        var current = root
+        for (part in segments) {
+            if (!current.isDirectory) throw IOException("Промежуточный элемент пути не является папкой.")
+            current = current.findFile(part)
+                ?: throw IOException("Папка не найдена: ${segments.joinToString("/")}")
+        }
+        return current
+    }
+
+    private fun createIn(directory: DocumentFile, name: String, content: String): Uri {
+        val safeName = validateName(name)
         if (directory.findFile(safeName) != null) throw IOException("Файл с таким именем уже существует.")
         val created = directory.createFile("text/plain", safeName)
             ?: throw IOException("Не удалось создать файл.")
@@ -62,42 +145,28 @@ class WorkspaceRepository(private val context: Context) {
         return created.uri
     }
 
-    fun writeTextWithBackup(fileUri: Uri, parentUri: Uri, content: String) {
-        val file = DocumentFile.fromSingleUri(context, fileUri)
-            ?: throw IOException("Не удалось открыть файл.")
-        if (!file.isFile) throw IOException("Это не файл.")
-        val parent = DocumentFile.fromTreeUri(context, parentUri)
-            ?: throw IOException("Не удалось определить папку файла.")
-        val original = context.contentResolver.openInputStream(fileUri)?.use { it.readBytes() }
+    private fun writeIn(file: DocumentFile, parent: DocumentFile, content: String) {
+        val original = context.contentResolver.openInputStream(file.uri)?.use { it.readBytes() }
             ?: throw IOException("Не удалось прочитать исходный файл.")
         backupInto(parent, file.name ?: "file", original)
-        context.contentResolver.openOutputStream(fileUri, "wt")?.use {
+        context.contentResolver.openOutputStream(file.uri, "wt")?.use {
             it.write(content.toByteArray(Charsets.UTF_8))
         } ?: throw IOException("Не удалось сохранить файл.")
     }
 
-    /** Удаляет файл, предварительно сохранив его содержимое в `.pocketforge-backups`. */
-    fun deleteFileWithBackup(fileUri: Uri, parentUri: Uri) {
-        val file = DocumentFile.fromSingleUri(context, fileUri)
-            ?: throw IOException("Не удалось открыть файл.")
-        if (!file.isFile) throw IOException("Это не файл.")
-        val parent = DocumentFile.fromTreeUri(context, parentUri)
-            ?: throw IOException("Не удалось определить папку файла.")
-        val original = context.contentResolver.openInputStream(fileUri)?.use { it.readBytes() }
+    private fun deleteIn(file: DocumentFile, parent: DocumentFile) {
+        val original = context.contentResolver.openInputStream(file.uri)?.use { it.readBytes() }
             ?: throw IOException("Не удалось прочитать файл перед удалением.")
         backupInto(parent, file.name ?: "file", original)
         if (!file.delete()) throw IOException("Не удалось удалить файл.")
     }
 
-    /** Удаляет только пустую папку: непустые не трогаем, чтобы не потерять данные. */
-    fun deleteEmptyDirectory(directoryUri: Uri) {
-        val directory = DocumentFile.fromTreeUri(context, directoryUri)
-            ?: throw IOException("Не удалось открыть папку.")
-        if (!directory.isDirectory) throw IOException("Это не папка.")
-        if (directory.listFiles().isNotEmpty()) {
-            throw IOException("Папка не пуста: удали или перенеси вложенные файлы.")
-        }
-        if (!directory.delete()) throw IOException("Не удалось удалить папку.")
+    private fun readTextOf(file: DocumentFile, maxBytes: Int): String {
+        if (file.length() > maxBytes) throw IOException("Файл слишком большой для встроенного редактора (лимит 2 МБ).")
+        val bytes = context.contentResolver.openInputStream(file.uri)?.use { it.readBytes() }
+            ?: throw IOException("Не удалось прочитать файл.")
+        if (bytes.size > maxBytes) throw IOException("Файл слишком большой для встроенного редактора (лимит 2 МБ).")
+        return bytes.toString(Charsets.UTF_8)
     }
 
     private fun backupInto(parent: DocumentFile, fileName: String, bytes: ByteArray) {
@@ -120,6 +189,7 @@ class WorkspaceRepository(private val context: Context) {
     }
 
     private companion object {
-        const val BACKUP_DIRECTORY = ".pocketforge-backups"
+        const val BACKUP_DIRECTORY = WorkspacePaths.BACKUP_DIRECTORY
+        const val MAX_EDITOR_BYTES = 2 * 1024 * 1024
     }
 }

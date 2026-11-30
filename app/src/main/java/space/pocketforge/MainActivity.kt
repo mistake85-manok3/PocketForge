@@ -47,6 +47,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import space.pocketforge.agent.AgentCoordinator
+import space.pocketforge.agent.AgentJournal
 import space.pocketforge.ai.AnthropicMessagesClient
 import space.pocketforge.ai.ChatTurn
 import space.pocketforge.ai.OpenAiCompatibleClient
@@ -61,6 +62,8 @@ import space.pocketforge.data.ProviderPresets
 import space.pocketforge.data.StoredMessage
 import space.pocketforge.security.EncryptedSecretStore
 import space.pocketforge.security.SettingsBackupManager
+import space.pocketforge.workspace.FileChangeProposal
+import space.pocketforge.workspace.WorkspaceRepository
 import space.pocketforge.workspace.WorkspaceScreen
 
 class MainActivity : ComponentActivity() {
@@ -104,6 +107,8 @@ private fun PocketForgeApp() {
     var input by remember { mutableStateOf("") }
     var isSending by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf("Выбери провайдера и введи ключ, чтобы начать.") }
+    var pendingProposals by remember { mutableStateOf<List<FileChangeProposal>>(emptyList()) }
+    val journal = remember { AgentJournal(context) }
     val historyStore = remember { ChatHistoryStore(context) }
     val messages = remember {
         mutableStateListOf<ChatMessage>().apply {
@@ -400,6 +405,7 @@ private fun PocketForgeApp() {
                                             "\n\nФайлы проекта: " + result.usedFiles.joinToString(", ")
                                         messages[answerIndex] = ChatMessage("assistant", result.answer + sources)
                                         status = "Агент завершил анализ. Использовано файлов: ${result.usedFiles.size}."
+                                        pendingProposals = result.proposals
                                     } else {
                                         if (protocol == "anthropic") {
                                             anthropicClient.send(baseUrl, apiKey, modelId, history, onToken)
@@ -430,6 +436,71 @@ private fun PocketForgeApp() {
                 if (isSending) CircularProgressIndicator() else Text("Отправить")
             }
         }
+    }
+
+    if (pendingProposals.isNotEmpty()) {
+        AlertDialog(
+            onDismissRequest = { pendingProposals = emptyList() },
+            title = { Text("Агент предлагает изменения (${pendingProposals.size})") },
+            text = {
+                Column(
+                    modifier = Modifier.verticalScroll(rememberScrollState()),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    pendingProposals.forEach { proposal ->
+                        Text("${proposal.title}: ${proposal.path}", style = MaterialTheme.typography.titleSmall)
+                        proposal.newContent?.let { content ->
+                            Text(
+                                content.take(600) + if (content.length > 600) "\n…" else "",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                    }
+                    Text(
+                        "Файлы не изменены. Изменения применятся после подтверждения; перед записью создаётся резервная копия в .pocketforge-backups.",
+                        style = MaterialTheme.typography.bodySmall
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val items = pendingProposals
+                    val rootUri = projectRootUri
+                    pendingProposals = emptyList()
+                    if (rootUri == null) {
+                        status = "Сначала выбери папку проекта."
+                        return@TextButton
+                    }
+                    scope.launch {
+                        val repository = WorkspaceRepository(context)
+                        val report = withContext(Dispatchers.IO) {
+                            items.map { proposal ->
+                                try {
+                                    val done = repository.applyProposal(rootUri, proposal)
+                                    journal.record(AgentJournal.STATUS_APPLIED, proposal.path, done)
+                                    "✓ $done"
+                                } catch (error: Exception) {
+                                    val reason = error.message ?: "ошибка"
+                                    journal.record(AgentJournal.STATUS_FAILED, proposal.path, reason)
+                                    "✗ ${proposal.path}: $reason"
+                                }
+                            }
+                        }
+                        messages.add(ChatMessage("assistant", "Результат изменений:\n" + report.joinToString("\n")))
+                        persistHistory()
+                        status = "Изменения обработаны."
+                    }
+                }) { Text("Применить") }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    pendingProposals.forEach { journal.record(AgentJournal.STATUS_REJECTED, it.path, it.title) }
+                    pendingProposals = emptyList()
+                    status = "Предложения агента отклонены."
+                }) { Text("Отклонить") }
+            }
+        )
     }
 }
 
