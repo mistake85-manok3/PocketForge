@@ -140,6 +140,8 @@ private fun PocketForgeApp() {
         if (session.baseUrl.isNotBlank()) baseUrl = session.baseUrl
         if (session.protocol.isNotBlank()) protocol = session.protocol
         projectRootUri = session.projectRootUri?.let(Uri::parse)
+        agentMode = session.agentMode
+        autoApplyAgentChanges = session.fullAccess
     }
 
     val persistChat: () -> Unit = {
@@ -159,7 +161,9 @@ private fun PocketForgeApp() {
                     baseUrl = baseUrl,
                     protocol = protocol,
                     updatedAt = System.currentTimeMillis(),
-                    messages = stored
+                    messages = stored,
+                    agentMode = agentMode,
+                    fullAccess = autoApplyAgentChanges
                 )
                 val snapshot = sessions.toList()
                 scope.launch(Dispatchers.IO) { runCatching { chatStore.save(snapshot) } }
@@ -182,7 +186,9 @@ private fun PocketForgeApp() {
             protocol = protocol,
             createdAt = now,
             updatedAt = now,
-            messages = emptyList()
+            messages = emptyList(),
+            agentMode = agentMode,
+            fullAccess = autoApplyAgentChanges
         )
         sessions.add(session)
         openChat(session)
@@ -315,11 +321,13 @@ private fun PocketForgeApp() {
             onAgentModeChange = {
                 agentMode = it
                 preferences.agentMode = it
+                persistChat()
             },
             fullAccess = autoApplyAgentChanges,
             onFullAccessChange = {
                 autoApplyAgentChanges = it
                 preferences.autoApplyAgentChanges = it
+                persistChat()
                 status = if (it) {
                     "Полный доступ включён: агент меняет файлы без подтверждения."
                 } else {
@@ -379,6 +387,7 @@ private fun PocketForgeApp() {
             onAutoApplyChange = { enabled ->
                 autoApplyAgentChanges = enabled
                 preferences.autoApplyAgentChanges = enabled
+                persistChat()
                 status = if (enabled) {
                     "Агент будет менять файлы без подтверждения."
                 } else {
@@ -439,10 +448,6 @@ private fun PocketForgeApp() {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { showChats = true }) { Text("Чаты") }
                     TextButton(onClick = { showWorkspace = true }) { Text("Проект") }
-                    TextButton(onClick = {
-                        agentMode = !agentMode
-                        preferences.agentMode = agentMode
-                    }, enabled = projectRootUri != null) { Text(if (agentMode) "Агент: Вкл" else "Агент: Выкл") }
                     TextButton(onClick = { showSettings = true }) { Text("⚙", style = MaterialTheme.typography.titleLarge) }
                 }
             }
@@ -1056,3 +1061,4 @@ private fun ChatsScreen(
         )
     }
 }
+

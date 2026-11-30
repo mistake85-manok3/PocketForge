@@ -17,7 +17,7 @@ data class StoredMessage(
     val timestamp: Long = 0L
 )
 
-/** Отдельный чат: своя история, своя папка проекта и своя модель. */
+/** Отдельный чат: своя история, своя папка проекта, модель и права агента. */
 data class ChatSession(
     val id: String,
     val title: String,
@@ -27,7 +27,9 @@ data class ChatSession(
     val protocol: String,
     val createdAt: Long,
     val updatedAt: Long,
-    val messages: List<StoredMessage>
+    val messages: List<StoredMessage>,
+    val agentMode: Boolean = false,
+    val fullAccess: Boolean = false
 ) {
     val lastActivity: Long get() = messages.lastOrNull()?.timestamp?.takeIf { it > 0 } ?: updatedAt
 }
@@ -75,6 +77,8 @@ class ChatStore(context: Context) {
                     .put("protocol", session.protocol)
                     .put("createdAt", session.createdAt)
                     .put("updatedAt", session.updatedAt)
+                    .put("agentMode", session.agentMode)
+                    .put("fullAccess", session.fullAccess)
                     .put("messages", messages)
             )
         }
@@ -117,7 +121,9 @@ class ChatStore(context: Context) {
                 protocol = item.optString("protocol").ifBlank { "openai" },
                 createdAt = item.optLong("createdAt", 0L),
                 updatedAt = item.optLong("updatedAt", 0L),
-                messages = messages.toList()
+                messages = messages.toList(),
+                agentMode = item.optBoolean("agentMode", false),
+                fullAccess = item.optBoolean("fullAccess", false)
             )
         }
     }
@@ -151,7 +157,9 @@ class ChatStore(context: Context) {
             protocol = prefs.getString("protocol", "openai").orEmpty().ifBlank { "openai" },
             createdAt = now,
             updatedAt = now,
-            messages = messages
+            messages = messages,
+            agentMode = prefs.getBoolean("agent_mode", false),
+            fullAccess = prefs.getBoolean("agent_auto_apply", false)
         )
     }
 
