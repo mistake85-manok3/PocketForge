@@ -20,20 +20,25 @@ data class ProviderPreset(
 )
 
 object ProviderPresets {
+    const val CUSTOM_ID = "custom"
+
     private val deepSeekModels = listOf(
         PresetModel("deepseek-v4-pro", "DeepSeek-V4-Pro"),
         PresetModel("deepseek-flash", "DeepSeek-V4.1-Flash")
     )
 
-    /** Пресет DeepSeek Harness: OpenAI-совместимый шлюз Freepay. */
-    val deepSeekHarness = ProviderPreset(
-        id = "deepseek-harness",
-        title = "DeepSeek Harness",
+    /**
+     * Любой провайдер: пользователь сам вводит адрес и ключ,
+     * а список моделей приходит из его каталога.
+     */
+    val custom = ProviderPreset(
+        id = CUSTOM_ID,
+        title = "Свой провайдер",
         protocol = "openai",
-        baseUrl = "https://api.freepay.space/v1",
-        keyLabel = "API-ключ Freepay",
-        hint = "OpenAI-совместимый шлюз, через который работает DeepSeek Harness",
-        models = deepSeekModels
+        baseUrl = "",
+        keyLabel = "API-ключ",
+        hint = "Любой OpenAI-совместимый API: введи адрес и ключ — список моделей загрузится сам.",
+        models = emptyList()
     )
 
     /** Официальный API DeepSeek, OpenAI-совместимый путь. */
@@ -58,33 +63,26 @@ object ProviderPresets {
         models = deepSeekModels
     )
 
-    /** Anthropic Messages API через шлюз Freepay. */
-    val freepayAnthropic = ProviderPreset(
-        id = "freepay-anthropic",
-        title = "Freepay Anthropic",
-        protocol = "anthropic",
-        baseUrl = "https://api.freepay.space",
-        keyLabel = "API-ключ Freepay",
-        hint = "Anthropic Messages API через Freepay",
-        models = emptyList()
-    )
-
-    val all: List<ProviderPreset> = listOf(deepSeekHarness, deepSeek, deepSeekMessages, freepayAnthropic)
+    val all: List<ProviderPreset> = listOf(custom, deepSeek, deepSeekMessages)
 
     /**
      * Пресет, который соответствует сохранённым настройкам.
-     * `null` означает, что пользователь задал адрес или протокол вручную.
+     * Если адрес и протокол не совпали с известным провайдером, это «Свой провайдер».
      */
-    fun detect(protocol: String, baseUrl: String): ProviderPreset? {
+    fun detect(protocol: String, baseUrl: String): ProviderPreset {
         val normalizedBaseUrl = normalize(baseUrl)
+        if (normalizedBaseUrl.isEmpty()) return custom
         return all.firstOrNull { preset ->
-            preset.protocol == protocol && normalize(preset.baseUrl) == normalizedBaseUrl
-        }
+            preset.id != CUSTOM_ID &&
+                preset.protocol == protocol &&
+                normalize(preset.baseUrl) == normalizedBaseUrl
+        } ?: custom
     }
 
     /**
      * Подбирает модель для пресета: сохраняет текущую, если она поддерживается,
-     * иначе предлагает первую модель пресета. Ручной адрес не меняет выбор.
+     * иначе предлагает первую модель пресета. У «Своего провайдера» моделей нет,
+     * поэтому выбор остаётся за каталогом и пользователем.
      */
     fun suggestModel(preset: ProviderPreset?, currentModel: String): String = when {
         preset == null -> currentModel

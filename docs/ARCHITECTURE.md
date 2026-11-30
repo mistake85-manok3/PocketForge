@@ -35,7 +35,7 @@ Room не подключён в текущем Version Catalog и зависим
 - AndroidX DocumentFile 1.0.1.
 - Java/Kotlin JVM target 17.
 
-Android-параметры приложения: namespace/applicationId `space.pocketforge`, minSdk 26, compileSdk/targetSdk 35. Текущая версия — 0.4.0 (versionCode 10).
+Android-параметры приложения: namespace/applicationId `space.pocketforge`, minSdk 26, compileSdk/targetSdk 35. Текущая версия — 0.4.1 (versionCode 11).
 
 ## 4. Основные компоненты
 
@@ -73,7 +73,7 @@ Android-параметры приложения: namespace/applicationId `space.
 
 ## 5. Провайдеры
 
-Приложение поддерживает несколько провайдеров через пресеты (`ProviderPresets`): DeepSeek Harness (шлюз Freepay), DeepSeek (OpenAI-совместимый), DeepSeek (Anthropic Messages) и Freepay Anthropic. Пресет подставляет протокол, адрес API и предлагаемые модели; адрес и ID модели остаются редактируемыми.
+Приложение поддерживает любого провайдера: основной режим — «Свой провайдер», где пользователь вводит адрес API и ключ, а список моделей приходит из каталога провайдера. Для удобства есть пресеты (`ProviderPresets`) известных провайдеров: DeepSeek (OpenAI-совместимый) и DeepSeek (Anthropic Messages). Пресет подставляет протокол, адрес API и предлагаемые модели; адрес и ID модели остаются редактируемыми.
 
 Список моделей загружается с провайдера через OpenAI-совместимый `GET /v1/models` по введённым адресу и ключу (`ModelAvailabilityClient.fetchCatalog`). Полученный каталог показывается в настройках и в окне чата, где модель переключается без повторного ввода ID. Если каталог недоступен, остаются модели пресета и ручной ввод.
 

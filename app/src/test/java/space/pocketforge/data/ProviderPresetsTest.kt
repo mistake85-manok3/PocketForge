@@ -1,58 +1,37 @@
 package space.pocketforge.data
 
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ProviderPresetsTest {
 
     @Test
-    fun `определяет пресет DeepSeek Harness по сохранённым настройкам`() {
-        val preset = ProviderPresets.detect("openai", "https://api.freepay.space/v1")
-        assertEquals(ProviderPresets.deepSeekHarness, preset)
+    fun `любой неизвестный адрес считается своим провайдером`() {
+        val preset = ProviderPresets.detect("openai", "https://example.com/v1")
+        assertEquals(ProviderPresets.custom, preset)
+        assertEquals(ProviderPresets.CUSTOM_ID, preset.id)
     }
 
     @Test
-    fun `не зависит от завершающего слэша и регистра адреса`() {
-        val preset = ProviderPresets.detect("openai", "  https://API.Freepay.Space/v1/  ")
-        assertEquals(ProviderPresets.deepSeekHarness, preset)
+    fun `пустой адрес тоже означает своего провайдера`() {
+        assertEquals(ProviderPresets.custom, ProviderPresets.detect("openai", ""))
+        assertEquals(ProviderPresets.custom, ProviderPresets.detect("anthropic", "   "))
     }
 
     @Test
-    fun `отличает официальный DeepSeek от шлюза Freepay`() {
+    fun `свой провайдер не навязывает модели`() {
+        assertTrue(ProviderPresets.custom.models.isEmpty())
+        assertTrue(ProviderPresets.custom.baseUrl.isEmpty())
+        assertEquals("my-model", ProviderPresets.suggestModel(ProviderPresets.custom, "my-model"))
+        assertEquals("", ProviderPresets.suggestModel(ProviderPresets.custom, ""))
+    }
+
+    @Test
+    fun `определяет официальный DeepSeek по OpenAI-пути`() {
         val preset = ProviderPresets.detect("openai", "https://api.deepseek.com/v1")
         assertEquals(ProviderPresets.deepSeek, preset)
-    }
-
-    @Test
-    fun `определяет Anthropic-пресет Freepay`() {
-        val preset = ProviderPresets.detect("anthropic", "https://api.freepay.space")
-        assertEquals(ProviderPresets.freepayAnthropic, preset)
-    }
-
-    @Test
-    fun `возвращает null для своего адреса`() {
-        assertNull(ProviderPresets.detect("openai", "https://example.com/v1"))
-        assertNull(ProviderPresets.detect("openai", "https://api.freepay.space/v1/other"))
-    }
-
-    @Test
-    fun `не меняет модель, если пресет её поддерживает`() {
-        val preset = ProviderPresets.deepSeekHarness
-        assertEquals("deepseek-flash", ProviderPresets.suggestModel(preset, "deepseek-flash"))
-    }
-
-    @Test
-    fun `подставляет первую модель пресета вместо неподдерживаемой`() {
-        val preset = ProviderPresets.deepSeekHarness
-        assertEquals("deepseek-v4-pro", ProviderPresets.suggestModel(preset, "gpt-4o"))
-        assertEquals("deepseek-v4-pro", ProviderPresets.suggestModel(preset, ""))
-    }
-
-    @Test
-    fun `ручной режим сохраняет введённую модель`() {
-        assertEquals("my-model", ProviderPresets.suggestModel(null, "my-model"))
     }
 
     @Test
@@ -62,18 +41,42 @@ class ProviderPresetsTest {
     }
 
     @Test
-    fun `модели harness совпадают с моделями официального DeepSeek`() {
+    fun `не зависит от завершающего слэша и регистра адреса`() {
+        val preset = ProviderPresets.detect("openai", "  https://API.DeepSeek.com/v1/  ")
+        assertEquals(ProviderPresets.deepSeek, preset)
+    }
+
+    @Test
+    fun `тот же адрес с другим протоколом не считается пресетом`() {
+        val preset = ProviderPresets.detect("anthropic", "https://api.deepseek.com/v1")
+        assertEquals(ProviderPresets.custom, preset)
+    }
+
+    @Test
+    fun `подставляет первую модель пресета вместо неподдерживаемой`() {
+        val preset = ProviderPresets.deepSeek
+        assertEquals("deepseek-v4-pro", ProviderPresets.suggestModel(preset, "gpt-4o"))
+        assertEquals("deepseek-v4-pro", ProviderPresets.suggestModel(preset, ""))
+        assertEquals("deepseek-flash", ProviderPresets.suggestModel(preset, "deepseek-flash"))
+    }
+
+    @Test
+    fun `модели известных пресетов совпадают с каталогом DeepSeek`() {
         val expected = listOf("deepseek-v4-pro", "deepseek-flash")
-        assertEquals(expected, ProviderPresets.deepSeekHarness.models.map { it.id })
         assertEquals(expected, ProviderPresets.deepSeek.models.map { it.id })
         assertEquals(expected, ProviderPresets.deepSeekMessages.models.map { it.id })
     }
 
     @Test
-    fun `у пресетов нет одинаковых пар протокол плюс адрес`() {
-        val keys = ProviderPresets.all.map { "${it.protocol} ${it.baseUrl.trimEnd('/').lowercase()}" }
+    fun `свой провайдер идёт первым и не дублирует адреса`() {
+        assertEquals(ProviderPresets.custom, ProviderPresets.all.first())
+        val keys = ProviderPresets.all
+            .filter { it.id != ProviderPresets.CUSTOM_ID }
+            .map { "${it.protocol} ${it.baseUrl.trimEnd('/').lowercase()}" }
         assertEquals(keys.size, keys.toSet().size)
-        assertTrue(ProviderPresets.all.all { it.baseUrl.startsWith("https://") })
+        assertTrue(keys.isNotEmpty())
+        keys.forEach { assertNotEquals("", it.trim()) }
+        assertTrue(ProviderPresets.all.all { it.baseUrl.isEmpty() || it.baseUrl.startsWith("https://") })
         assertTrue(ProviderPresets.all.all { it.protocol == "openai" || it.protocol == "anthropic" })
     }
 }

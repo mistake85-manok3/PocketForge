@@ -6,8 +6,8 @@ PocketForge — нативная Android-среда для работы с об�
 
 ## Текущее состояние
 
-- **Версия приложения:** 0.4.0
-- **versionCode:** 10
+- **Версия приложения:** 0.4.1
+- **versionCode:** 11
 - **Application ID:** `space.pocketforge`
 - **Рабочая ветка:** `feature/provider-presets`
 - **Платформа:** Android 8.0 (API 26) и новее
@@ -22,7 +22,7 @@ PocketForge — нативная Android-среда для работы с об�
 - OpenAI-compatible Chat Completions API.
 - Anthropic Messages API.
 - Потоковые ответы через SSE.
-- Пресеты провайдеров: DeepSeek Harness (Freepay), DeepSeek (OpenAI и Anthropic Messages), Freepay Anthropic.
+- Пресеты провайдеров: «Свой провайдер» (любой OpenAI-совместимый API), DeepSeek (OpenAI и Anthropic Messages).
 - Ручная настройка Base URL, ID модели и протокола.
 - Загрузка списка моделей с провайдера через `/v1/models` по адресу и ключу.
 - Выбор модели из загруженного каталога в настройках и в окне чата.

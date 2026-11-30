@@ -154,17 +154,27 @@ private fun PocketForgeApp() {
             modelId = modelId,
             onModelIdChange = { modelId = it },
             protocol = protocol,
-            preset = ProviderPresets.detect(protocol, baseUrl),
+            preset = presetForModel,
             onPresetSelect = { selected ->
-                protocol = selected.protocol
-                baseUrl = selected.baseUrl
-                modelId = ProviderPresets.suggestModel(selected, modelId)
+                if (selected.id == ProviderPresets.CUSTOM_ID) {
+                    // Свой провайдер: начинаем с чистого адреса и пустого каталога.
+                    protocol = "openai"
+                    baseUrl = ""
+                    modelId = ""
+                    catalog = ModelCatalog(emptyList(), "Введи адрес API и ключ, затем обнови список моделей.")
+                } else {
+                    protocol = selected.protocol
+                    baseUrl = selected.baseUrl
+                    modelId = ProviderPresets.suggestModel(selected, modelId)
+                }
             },
             onProtocolChange = { newProtocol ->
                 val currentPreset = ProviderPresets.detect(protocol, baseUrl)
                 protocol = newProtocol
-                if (currentPreset != null) {
-                    ProviderPresets.all.firstOrNull { it.protocol == newProtocol }?.let { baseUrl = it.baseUrl }
+                if (currentPreset.id != ProviderPresets.CUSTOM_ID) {
+                    ProviderPresets.all
+                        .firstOrNull { it.protocol == newProtocol && it.id != ProviderPresets.CUSTOM_ID }
+                        ?.let { baseUrl = it.baseUrl }
                 }
             },
             apiKey = draftKey,
@@ -470,7 +480,7 @@ private fun SettingsScreen(
     onModelIdChange: (String) -> Unit,
     protocol: String,
     onProtocolChange: (String) -> Unit,
-    preset: ProviderPreset?,
+    preset: ProviderPreset,
     onPresetSelect: (ProviderPreset) -> Unit,
     apiKey: String,
     onApiKeyChange: (String) -> Unit,
@@ -511,12 +521,12 @@ private fun SettingsScreen(
         FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             ProviderPresets.all.forEach { item ->
                 TextButton(onClick = { onPresetSelect(item) }) {
-                    Text(if (preset?.id == item.id) "✓ ${item.title}" else item.title)
+                    Text(if (preset.id == item.id) "✓ ${item.title}" else item.title)
                 }
             }
         }
         Text(
-            if (preset == null) "Свой адрес API: пресет не выбран." else preset.hint,
+            preset.hint,
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -530,7 +540,7 @@ private fun SettingsScreen(
             onValueChange = onBaseUrlChange,
             modifier = Modifier.fillMaxWidth(),
             label = { Text("Адрес API") },
-            supportingText = { Text(preset?.hint ?: "Проверь адрес API и протокол") },
+            supportingText = { Text(preset.hint) },
             singleLine = true
         )
         OutlinedTextField(
@@ -551,7 +561,7 @@ private fun SettingsScreen(
                 ModelSelector(modelId = modelId, options = modelOptions, onSelect = onModelIdChange)
             }
         }
-        if (preset != null && preset.models.isNotEmpty()) {
+        if (preset.models.isNotEmpty()) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                 preset.models.forEach { model ->
                     TextButton(onClick = { onModelIdChange(model.id) }) {
@@ -564,7 +574,7 @@ private fun SettingsScreen(
             value = apiKey,
             onValueChange = onApiKeyChange,
             modifier = Modifier.fillMaxWidth(),
-            label = { Text(preset?.keyLabel ?: "API-ключ") },
+            label = { Text(preset.keyLabel) },
             visualTransformation = PasswordVisualTransformation(),
             singleLine = true
         )
