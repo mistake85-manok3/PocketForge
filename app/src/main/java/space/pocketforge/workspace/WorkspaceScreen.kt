@@ -19,9 +19,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -42,7 +44,13 @@ import kotlinx.coroutines.withContext
 import java.io.IOException
 
 @Composable
-fun WorkspaceScreen(onBack: () -> Unit) {
+fun WorkspaceScreen(
+    agentMode: Boolean = false,
+    onAgentModeChange: (Boolean) -> Unit = {},
+    fullAccess: Boolean = false,
+    onFullAccessChange: (Boolean) -> Unit = {},
+    onBack: () -> Unit
+) {
     val context = LocalContext.current
     val repository = remember { WorkspaceRepository(context) }
     val preferences = remember { context.getSharedPreferences("workspace_preferences", 0) }
@@ -113,6 +121,48 @@ fun WorkspaceScreen(onBack: () -> Unit) {
         }
 
         if (selectedFile == null) {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+            ) {
+                Column(Modifier.padding(horizontal = 12.dp, vertical = 6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Агент", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Доступ к файлам проекта из чата",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(checked = agentMode, onCheckedChange = onAgentModeChange)
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(Modifier.weight(1f)) {
+                            Text("Полный доступ", style = MaterialTheme.typography.titleSmall)
+                            Text(
+                                "Применять изменения без подтверждения",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                        }
+                        Switch(checked = fullAccess, onCheckedChange = onFullAccessChange)
+                    }
+                    if (fullAccess) {
+                        Text(
+                            "Включено: агент меняет файлы сам, резервные копии сохраняются.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { folderPicker.launch(rootUri) }) { Text(if (rootUri == null) "Выбрать папку" else "Сменить папку") }
                 if (currentDirectory != null) {
@@ -282,3 +332,4 @@ fun WorkspaceScreen(onBack: () -> Unit) {
         )
     }
 }
+

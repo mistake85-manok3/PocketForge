@@ -310,11 +310,28 @@ private fun PocketForgeApp() {
             onBack = { showChats = false }
         )
     } else if (showWorkspace) {
-        WorkspaceScreen(onBack = {
-            projectRootUri = context.getSharedPreferences("workspace_preferences", 0).getString("root_uri", null)?.let(Uri::parse)
-            persistChat()
-            showWorkspace = false
-        })
+        WorkspaceScreen(
+            agentMode = agentMode,
+            onAgentModeChange = {
+                agentMode = it
+                preferences.agentMode = it
+            },
+            fullAccess = autoApplyAgentChanges,
+            onFullAccessChange = {
+                autoApplyAgentChanges = it
+                preferences.autoApplyAgentChanges = it
+                status = if (it) {
+                    "Полный доступ включён: агент меняет файлы без подтверждения."
+                } else {
+                    "Полный доступ выключен: агент снова спрашивает подтверждение."
+                }
+            },
+            onBack = {
+                projectRootUri = context.getSharedPreferences("workspace_preferences", 0).getString("root_uri", null)?.let(Uri::parse)
+                persistChat()
+                showWorkspace = false
+            }
+        )
     } else if (showSettings) {
         SettingsScreen(
             baseUrl = baseUrl,

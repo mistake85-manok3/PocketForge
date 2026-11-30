@@ -6,8 +6,8 @@ PocketForge — нативная Android-среда для работы с об�
 
 ## Текущее состояние
 
-- **Версия приложения:** 0.7.1
-- **versionCode:** 20
+- **Версия приложения:** 0.7.2
+- **versionCode:** 21
 - **Application ID:** `space.pocketforge`
 - **Рабочая ветка:** `feature/provider-presets`
 - **Платформа:** Android 8.0 (API 26) и новее
@@ -48,7 +48,7 @@ PocketForge — нативная Android-среда для работы с об�
 - Чтение и редактирование текстовых файлов размером до 2 МБ в редакторе.
 - Создание текстовых файлов.
 - Резервное копирование исходного файла перед сохранением в `.pocketforge-backups`.
-- Удаление файла с предварительной резервной копией и удаление пустой папки.
+- Удаление файла с предварительной резервной копией и удаление пустой папки.`r`n- В окне проекта есть переключатели «Агент» (доступ к файлам из чата) и «Полный доступ» (применять изменения агента без подтверждения).
 
 Это базовый текстовый редактор. Подсветка синтаксиса, полноценные вкладки IDE, Git и терминал не реализованы.
 
@@ -311,6 +311,7 @@ app/build/outputs/apk/debug/app-debug.apk
 - [PocketForge](https://github.com/mistake85-manok3/PocketForge)
 - [Ветка stage-3/search-reliability](https://github.com/mistake85-manok3/PocketForge/tree/stage-3/search-reliability)
 - [История изменений](https://github.com/mistake85-manok3/PocketForge/commits/stage-3/search-reliability)
+
 
 
 
