@@ -298,7 +298,10 @@ private fun PocketForgeApp() {
         ChatsScreen(
             sessions = sessions.toList(),
             currentId = currentChatId,
-            onCreate = { createChat() },
+            onCreate = {
+                createChat()
+                showChats = false
+            },
             onOpen = { session ->
                 openChat(session)
                 showChats = false
