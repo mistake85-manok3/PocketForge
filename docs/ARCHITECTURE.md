@@ -35,7 +35,7 @@ Room не подключён в текущем Version Catalog и зависим
 - AndroidX DocumentFile 1.0.1.
 - Java/Kotlin JVM target 17.
 
-Android-параметры приложения: namespace/applicationId `space.pocketforge`, minSdk 26, compileSdk/targetSdk 35. Текущая версия — 0.6.0 (versionCode 14).
+Android-параметры приложения: namespace/applicationId `space.pocketforge`, minSdk 26, compileSdk/targetSdk 35. Текущая версия — 0.6.1 (versionCode 15).
 
 ## 4. Основные компоненты
 

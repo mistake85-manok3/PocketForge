@@ -16,4 +16,17 @@ class AppPreferences(context: Context) {
     var protocol: String
         get() = prefs.getString("protocol", "openai") ?: "openai"
         set(value) { prefs.edit().putString("protocol", value).apply() }
+
+    /** Режим агента: без него модель работает только как обычный чат. */
+    var agentMode: Boolean
+        get() = prefs.getBoolean("agent_mode", false)
+        set(value) { prefs.edit().putBoolean("agent_mode", value).commit() }
+
+    /**
+     * Разрешение агенту применять изменения файлов без подтверждения.
+     * По умолчанию выключено: включение означает, что агент меняет файлы сам.
+     */
+    var autoApplyAgentChanges: Boolean
+        get() = prefs.getBoolean("agent_auto_apply", false)
+        set(value) { prefs.edit().putBoolean("agent_auto_apply", value).commit() }
 }

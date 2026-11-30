@@ -27,6 +27,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -95,7 +96,8 @@ private fun PocketForgeApp() {
     var showSettings by remember { mutableStateOf(false) }
     var showWorkspace by remember { mutableStateOf(false) }
     var projectRootUri by remember { mutableStateOf(context.getSharedPreferences("workspace_preferences", 0).getString("root_uri", null)?.let(Uri::parse)) }
-    var agentMode by remember { mutableStateOf(false) }
+    var agentMode by remember { mutableStateOf(preferences.agentMode) }
+    var autoApplyAgentChanges by remember { mutableStateOf(preferences.autoApplyAgentChanges) }
     var baseUrl by remember { mutableStateOf(preferences.baseUrl) }
     var modelId by remember { mutableStateOf(preferences.modelId) }
     var protocol by remember { mutableStateOf(preferences.protocol) }
@@ -122,6 +124,34 @@ private fun PocketForgeApp() {
         val snapshot = messages.map { StoredMessage(it.role, it.text) }
         scope.launch(Dispatchers.IO) {
             runCatching { historyStore.save(snapshot) }
+        }
+    }
+
+    // Применение предложений агента: всегда с резервной копией и записью в журнал.
+    val applyProposals: (List<FileChangeProposal>) -> Unit = { items ->
+        val rootUri = projectRootUri
+        if (rootUri == null) {
+            status = "Сначала выбери папку проекта."
+        } else {
+            scope.launch {
+                val repository = WorkspaceRepository(context)
+                val report = withContext(Dispatchers.IO) {
+                    items.map { proposal ->
+                        try {
+                            val done = repository.applyProposal(rootUri, proposal)
+                            journal.record(AgentJournal.STATUS_APPLIED, proposal.path, done)
+                            "✓ $done"
+                        } catch (error: Exception) {
+                            val reason = error.message ?: "ошибка"
+                            journal.record(AgentJournal.STATUS_FAILED, proposal.path, reason)
+                            "✗ ${proposal.path}: $reason"
+                        }
+                    }
+                }
+                messages.add(ChatMessage("assistant", "Результат изменений:\n" + report.joinToString("\n")))
+                persistHistory()
+                status = if (autoApplyAgentChanges) "Изменения применены автоматически." else "Изменения обработаны."
+            }
         }
     }
 
@@ -209,6 +239,16 @@ private fun PocketForgeApp() {
                 scope.launch(Dispatchers.IO) { runCatching { historyStore.clear() } }
                 status = "История чата очищена."
             },
+            autoApplyAgentChanges = autoApplyAgentChanges,
+            onAutoApplyChange = { enabled ->
+                autoApplyAgentChanges = enabled
+                preferences.autoApplyAgentChanges = enabled
+                status = if (enabled) {
+                    "Агент будет менять файлы без подтверждения."
+                } else {
+                    "Агент снова спрашивает подтверждение изменений."
+                }
+            },
             onSave = {
                 preferences.baseUrl = baseUrl
                 preferences.modelId = modelId
@@ -261,7 +301,10 @@ private fun PocketForgeApp() {
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { showWorkspace = true }) { Text("Проект") }
-                    TextButton(onClick = { agentMode = !agentMode }, enabled = projectRootUri != null) { Text(if (agentMode) "Агент: Вкл" else "Агент: Выкл") }
+                    TextButton(onClick = {
+                        agentMode = !agentMode
+                        preferences.agentMode = agentMode
+                    }, enabled = projectRootUri != null) { Text(if (agentMode) "Агент: Вкл" else "Агент: Выкл") }
                     TextButton(onClick = { showSettings = true }) { Text("⚙", style = MaterialTheme.typography.titleLarge) }
                 }
             }
@@ -405,7 +448,11 @@ private fun PocketForgeApp() {
                                             "\n\nФайлы проекта: " + result.usedFiles.joinToString(", ")
                                         messages[answerIndex] = ChatMessage("assistant", result.answer + sources)
                                         status = "Агент завершил анализ. Использовано файлов: ${result.usedFiles.size}."
-                                        pendingProposals = result.proposals
+                                        if (autoApplyAgentChanges && result.proposals.isNotEmpty()) {
+                                            applyProposals(result.proposals)
+                                        } else {
+                                            pendingProposals = result.proposals
+                                        }
                                     } else {
                                         if (protocol == "anthropic") {
                                             anthropicClient.send(baseUrl, apiKey, modelId, history, onToken)
@@ -466,31 +513,8 @@ private fun PocketForgeApp() {
             confirmButton = {
                 TextButton(onClick = {
                     val items = pendingProposals
-                    val rootUri = projectRootUri
                     pendingProposals = emptyList()
-                    if (rootUri == null) {
-                        status = "Сначала выбери папку проекта."
-                        return@TextButton
-                    }
-                    scope.launch {
-                        val repository = WorkspaceRepository(context)
-                        val report = withContext(Dispatchers.IO) {
-                            items.map { proposal ->
-                                try {
-                                    val done = repository.applyProposal(rootUri, proposal)
-                                    journal.record(AgentJournal.STATUS_APPLIED, proposal.path, done)
-                                    "✓ $done"
-                                } catch (error: Exception) {
-                                    val reason = error.message ?: "ошибка"
-                                    journal.record(AgentJournal.STATUS_FAILED, proposal.path, reason)
-                                    "✗ ${proposal.path}: $reason"
-                                }
-                            }
-                        }
-                        messages.add(ChatMessage("assistant", "Результат изменений:\n" + report.joinToString("\n")))
-                        persistHistory()
-                        status = "Изменения обработаны."
-                    }
+                    applyProposals(items)
                 }) { Text("Применить") }
             },
             dismissButton = {
@@ -585,6 +609,8 @@ private fun SettingsScreen(
     onExportSettings: (Uri, String) -> Unit,
     onImportSettings: (Uri, String) -> Unit,
     onClearHistory: () -> Unit,
+    autoApplyAgentChanges: Boolean,
+    onAutoApplyChange: (Boolean) -> Unit,
     onSave: () -> Unit,
     onBack: () -> Unit
 ) {
@@ -742,6 +768,25 @@ private fun SettingsScreen(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
         TextButton(onClick = { confirmClearHistory = true }) { Text("Очистить историю чата") }
+        Text("Права агента", style = MaterialTheme.typography.titleSmall)
+        Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+            Column(Modifier.weight(1f)) {
+                Text("Применять изменения без подтверждения")
+                Text(
+                    "Если включено, агент сам создаёт, изменяет и удаляет файлы в папке проекта, не спрашивая. Резервные копии в .pocketforge-backups и журнал действий при этом сохраняются.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Switch(checked = autoApplyAgentChanges, onCheckedChange = onAutoApplyChange)
+        }
+        if (autoApplyAgentChanges) {
+            Text(
+                "Включено: агент меняет файлы без подтверждения.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.error
+            )
+        }
         if (confirmClearHistory) {
             AlertDialog(
                 onDismissRequest = { confirmClearHistory = false },
