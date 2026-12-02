@@ -264,7 +264,7 @@ app/build/outputs/apk/debug/app-debug.apk
 - `POCKETFORGE_KEY_ALIAS`
 - `POCKETFORGE_KEY_PASSWORD`
 
-Наличие этой конфигурации не означает, что постоянный ключ уже создан или настроен в CI. Не добавляйте keystore и пароли в Git.
+Постоянный ключ создан и подключён к CI через GitHub Secrets (`POCKETFORGE_KEYSTORE_BASE64` и пароли). Локально для подписанной сборки задайте четыре переменные окружения и выполните `gradle assembleRelease`. Keystore и пароли не добавляйте в Git.
 
 ## План дальнейшей разработки
 
@@ -312,6 +312,7 @@ app/build/outputs/apk/debug/app-debug.apk
 - [PocketForge](https://github.com/mistake85-manok3/PocketForge)
 - [Ветка stage-3/search-reliability](https://github.com/mistake85-manok3/PocketForge/tree/stage-3/search-reliability)
 - [История изменений](https://github.com/mistake85-manok3/PocketForge/commits/stage-3/search-reliability)
+
 
 
 

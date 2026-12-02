@@ -74,6 +74,7 @@ API-ключ нельзя помещать в Git, исходники, ресу�
 
 В `app/build.gradle.kts` предусмотрена конфигурация release-подписи через переменные окружения `POCKETFORGE_KEYSTORE_PATH`, `POCKETFORGE_KEYSTORE_PASSWORD`, `POCKETFORGE_KEY_ALIAS` и `POCKETFORGE_KEY_PASSWORD`.
 
-Наличие конфигурации не означает, что постоянный ключ уже создан или подключён к CI. Keystore и пароли не должны попадать в репозиторий. Для обновления установленного приложения требуется совместимая подпись и возрастающий versionCode.
+Постоянный ключ создан 02.12.2026: файл `pocketforge-release.jks` хранится вне репозитория, alias `pocketforge`, сертификат `CN=PocketForge` (SHA-256 `8449e568…a82d`). Он не попадает в Git (`*.jks` в `.gitignore`), а в CI передаётся через GitHub Secrets: `POCKETFORGE_KEYSTORE_BASE64` (файл в base64), `POCKETFORGE_KEYSTORE_PASSWORD`, `POCKETFORGE_KEY_ALIAS`, `POCKETFORGE_KEY_PASSWORD`. Для обновления установленного приложения требуется совместимая подпись и возрастающий versionCode; потеря ключа делает обновление невозможным.
+
 
 

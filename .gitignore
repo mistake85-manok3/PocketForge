@@ -18,3 +18,7 @@ keystore.properties
 
 # Kotlin/Gradle служебные файлы
 .kotlin/
+
+# Пароли и локальные секреты
+pass.txt
+*.pass
