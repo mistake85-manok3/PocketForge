@@ -1,7 +1,7 @@
 # PocketForge
 
 [![Android CI](https://github.com/mistake85-manok3/PocketForge/actions/workflows/android-ci.yml/badge.svg?branch=main)](https://github.com/mistake85-manok3/PocketForge/actions/workflows/android-ci.yml)
-[![Release](https://img.shields.io/github/v/release/mistake85-manok3/PocketForge)](https://github.com/mistake85-manok3/PocketForge/releases)
+[![Release](https://img.shields.io/github/v/release/mistake85-manok3/PocketForge?label=release&sort=semver)](https://github.com/mistake85-manok3/PocketForge/releases)
 
 **PocketForge** — нативное Android-приложение для работы с облачными языковыми моделями над локальными проектами. В одном месте: чат с моделью, доступ к папке проекта через Storage Access Framework, встроенный редактор и ИИ-агент, который читает файлы проекта и предлагает изменения.
 
@@ -124,3 +124,4 @@ gradle testDebugUnitTest
 ## Участие в разработке
 
 Правила работы с репозиторием — в [CONTRIBUTING.md](CONTRIBUTING.md). Коротко: отдельная ветка на задачу, небольшие проверяемые изменения, тесты и синхронизация документации с кодом.
+
