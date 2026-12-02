@@ -1,0 +1,24 @@
+# Gradle
+.gradle/
+**/build/
+!gradle/wrapper/gradle-wrapper.jar
+
+# Android Studio
+.idea/
+*.iml
+local.properties
+.cxx/
+.externalNativeBuild/
+
+# Signing and secrets
+*.jks
+*.keystore
+keystore.properties
+.env
+
+# Kotlin/Gradle служебные файлы
+.kotlin/
+
+# Пароли и локальные секреты
+pass.txt
+*.pass
