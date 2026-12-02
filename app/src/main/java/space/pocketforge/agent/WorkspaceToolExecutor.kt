@@ -58,10 +58,11 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
         }
         "search_files" -> searchFiles(arguments)
         "create_file" -> proposeCreate(arguments)
+        "create_directory" -> proposeCreateDirectory(arguments)
         "update_file" -> proposeUpdate(arguments)
         "delete_file" -> proposeDelete(arguments)
         else -> throw IOException(
-            "Неизвестный инструмент. Разрешены list_files, read_file, search_files, create_file, update_file и delete_file."
+            "Неизвестный инструмент. Разрешены list_files, read_file, search_files, create_file, create_directory, update_file и delete_file."
         )
     }
 
@@ -74,13 +75,25 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
         }
         val segments = segmentsOf(path)
         if (segments.isEmpty()) throw IOException("Укажи имя файла.")
-        val parent = resolveDirectory(segments.dropLast(1))
-        val name = segments.last()
-        if (parent.findFile(name) != null) throw IOException("Файл уже существует: $path")
+        if (findExisting(path) != null) throw IOException("Объект с таким именем уже существует: $path")
         val proposal = FileChangeProposal(FileChangeKind.CREATE, path, newContent = content)
         return ToolExecutionResult(
             "create_file", path,
-            "Создано предложение создать файл $path. Файл ещё НЕ создан: он появится только после подтверждения пользователем. Не утверждай, что файл уже существует.",
+            "Создано предложение создать файл $path. Файл ещё НЕ создан: он появится только после подтверждения пользователем. Недостающие папки в пути будут созданы автоматически. Не утверждай, что файл уже существует.",
+            proposal
+        )
+    }
+
+    private fun proposeCreateDirectory(arguments: JSONObject): ToolExecutionResult {
+        val path = arguments.optString("path", "").trim()
+        if (path.isBlank()) throw IOException("Укажи путь новой папки.")
+        val segments = segmentsOf(path)
+        if (segments.isEmpty()) throw IOException("Укажи имя папки.")
+        if (findExisting(path) != null) throw IOException("Объект с таким именем уже существует: $path")
+        val proposal = FileChangeProposal(FileChangeKind.CREATE_DIRECTORY, path)
+        return ToolExecutionResult(
+            "create_directory", path,
+            "Создано предложение создать папку $path. Папка ещё НЕ создана: она появится только после подтверждения пользователем. Вложенные пути создаются вместе с ней.",
             proposal
         )
     }
@@ -121,6 +134,18 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
         WorkspacePaths.segments(path)
     } catch (error: IllegalArgumentException) {
         throw IOException(error.message ?: "Некорректный путь.")
+    }
+
+    /** Возвращает существующий объект по пути; null, если путь или промежуточные папки отсутствуют. */
+    private fun findExisting(rawPath: String): DocumentFile? {
+        val parts = segmentsOf(rawPath)
+        if (parts.isEmpty()) return root
+        var current = root
+        for (part in parts) {
+            if (!current.isDirectory) return null
+            current = current.findFile(part) ?: return null
+        }
+        return current
     }
 
     private fun resolveDirectory(segments: List<String>): DocumentFile {

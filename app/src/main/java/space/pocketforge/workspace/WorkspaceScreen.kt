@@ -67,6 +67,8 @@ fun WorkspaceScreen(
     var status by remember { mutableStateOf("Выбери папку проекта на устройстве.") }
     var showCreateDialog by remember { mutableStateOf(false) }
     var newFileName by remember { mutableStateOf("Новый файл.txt") }
+    var showCreateDirDialog by remember { mutableStateOf(false) }
+    var newDirName by remember { mutableStateOf("Новая папка") }
     var pendingDelete by remember { mutableStateOf<WorkspaceEntry?>(null) }
 
     fun refresh(uri: Uri) {
@@ -167,6 +169,7 @@ fun WorkspaceScreen(
                 Button(onClick = { folderPicker.launch(rootUri) }) { Text(if (rootUri == null) "Выбрать папку" else "Сменить папку") }
                 if (currentDirectory != null) {
                     TextButton(onClick = { showCreateDialog = true }) { Text("Новый файл") }
+                    TextButton(onClick = { showCreateDirDialog = true }) { Text("Новая папка") }
                 }
             }
             Text(status, style = MaterialTheme.typography.bodySmall)
@@ -285,6 +288,39 @@ fun WorkspaceScreen(
                 }) { Text("Создать") }
             },
             dismissButton = { TextButton(onClick = { showCreateDialog = false }) { Text("Отмена") } }
+        )
+    }
+
+    if (showCreateDirDialog) {
+        AlertDialog(
+            onDismissRequest = { showCreateDirDialog = false },
+            title = { Text("Создать папку") },
+            text = {
+                OutlinedTextField(
+                    value = newDirName,
+                    onValueChange = { newDirName = it },
+                    label = { Text("Имя папки") },
+                    singleLine = true
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val directory = currentDirectory
+                    if (directory != null) {
+                        scope.launch {
+                            try {
+                                withContext(Dispatchers.IO) { repository.createDirectory(directory, newDirName) }
+                                showCreateDirDialog = false
+                                status = "Папка создана."
+                                refresh(directory)
+                            } catch (error: Exception) {
+                                status = error.message ?: "Не удалось создать папку."
+                            }
+                        }
+                    }
+                }) { Text("Создать") }
+            },
+            dismissButton = { TextButton(onClick = { showCreateDirDialog = false }) { Text("Отмена") } }
         )
     }
 

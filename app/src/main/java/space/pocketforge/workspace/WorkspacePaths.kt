@@ -1,7 +1,7 @@
 package space.pocketforge.workspace
 
 /** Вид изменения, которое предлагает агент. */
-enum class FileChangeKind { CREATE, UPDATE, DELETE }
+enum class FileChangeKind { CREATE, UPDATE, DELETE, CREATE_DIRECTORY }
 
 /**
  * Предложение изменения файла. Пока пользователь не подтвердил, файл не тронут:
@@ -18,6 +18,7 @@ data class FileChangeProposal(
             FileChangeKind.CREATE -> "Создать"
             FileChangeKind.UPDATE -> "Изменить"
             FileChangeKind.DELETE -> "Удалить"
+            FileChangeKind.CREATE_DIRECTORY -> "Создать папку"
         }
 }
 

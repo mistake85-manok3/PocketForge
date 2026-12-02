@@ -90,16 +90,25 @@ class WorkspaceRepository(private val context: Context) {
             throw IOException(error.message ?: "Некорректный путь.")
         }
         if (segments.isEmpty()) throw IOException("Не указан путь файла.")
-        val parent = resolveDirectory(root, segments.dropLast(1))
-        val name = segments.last()
 
         return when (proposal.kind) {
             FileChangeKind.CREATE -> {
+                val parent = resolveDirectory(root, segments.dropLast(1), createMissing = true)
+                val name = segments.last()
                 if (parent.findFile(name) != null) throw IOException("Файл уже существует: ${proposal.path}")
                 createIn(parent, name, proposal.newContent.orEmpty())
                 "создан ${proposal.path}"
             }
+            FileChangeKind.CREATE_DIRECTORY -> {
+                val parent = resolveDirectory(root, segments.dropLast(1), createMissing = true)
+                val name = segments.last()
+                if (parent.findFile(name) != null) throw IOException("Папка уже существует: ${proposal.path}")
+                createDirectoryIn(parent, name)
+                "создана папка ${proposal.path}"
+            }
             FileChangeKind.UPDATE -> {
+                val parent = resolveDirectory(root, segments.dropLast(1))
+                val name = segments.last()
                 val file = parent.findFile(name) ?: throw IOException("Файл не найден: ${proposal.path}")
                 if (!file.isFile) throw IOException("Это не файл: ${proposal.path}")
                 val expected = proposal.originalContent
@@ -112,6 +121,8 @@ class WorkspaceRepository(private val context: Context) {
                 "изменён ${proposal.path}"
             }
             FileChangeKind.DELETE -> {
+                val parent = resolveDirectory(root, segments.dropLast(1))
+                val name = segments.last()
                 val file = parent.findFile(name) ?: throw IOException("Файл не найден: ${proposal.path}")
                 if (!file.isFile) throw IOException("Это не файл: ${proposal.path}")
                 deleteIn(file, parent)
@@ -120,14 +131,39 @@ class WorkspaceRepository(private val context: Context) {
         }
     }
 
-    private fun resolveDirectory(root: DocumentFile, segments: List<String>): DocumentFile {
+    /** Создаёт папку в выбранной вручную папке проекта (для экрана «Проект»). */
+    fun createDirectory(directoryUri: Uri, name: String): Uri {
+        val directory = DocumentFile.fromTreeUri(context, directoryUri)
+            ?: throw IOException("Не удалось открыть папку.")
+        if (!directory.isDirectory) throw IOException("Выбранный объект не является папкой.")
+        return createDirectoryIn(directory, name)
+    }
+
+    private fun resolveDirectory(
+        root: DocumentFile,
+        segments: List<String>,
+        createMissing: Boolean = false
+    ): DocumentFile {
         var current = root
         for (part in segments) {
             if (!current.isDirectory) throw IOException("Промежуточный элемент пути не является папкой.")
-            current = current.findFile(part)
-                ?: throw IOException("Папка не найдена: ${segments.joinToString("/")}")
+            val found = current.findFile(part)
+            current = when {
+                found != null -> found
+                createMissing -> current.createDirectory(part)
+                    ?: throw IOException("Не удалось создать папку $part.")
+                else -> throw IOException("Папка не найдена: ${segments.joinToString("/")}")
+            }
         }
         return current
+    }
+
+    private fun createDirectoryIn(directory: DocumentFile, name: String): Uri {
+        val safeName = validateName(name)
+        if (directory.findFile(safeName) != null) throw IOException("Объект с таким именем уже существует.")
+        val created = directory.createDirectory(safeName)
+            ?: throw IOException("Не удалось создать папку.")
+        return created.uri
     }
 
     private fun createIn(directory: DocumentFile, name: String, content: String): Uri {
