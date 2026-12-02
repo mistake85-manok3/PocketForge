@@ -5,8 +5,10 @@ import android.net.Uri
 import androidx.documentfile.provider.DocumentFile
 import org.json.JSONArray
 import org.json.JSONObject
+import space.pocketforge.workspace.DeckSlide
 import space.pocketforge.workspace.FileChangeKind
 import space.pocketforge.workspace.FileChangeProposal
+import space.pocketforge.workspace.PresentationBuilder
 import space.pocketforge.workspace.WorkspacePaths
 import java.io.IOException
 
@@ -58,12 +60,76 @@ class WorkspaceToolExecutor(context: Context, rootUri: Uri) {
         }
         "search_files" -> searchFiles(arguments)
         "create_file" -> proposeCreate(arguments)
+        "create_presentation" -> proposePresentation(arguments)
         "create_directory" -> proposeCreateDirectory(arguments)
         "update_file" -> proposeUpdate(arguments)
         "delete_file" -> proposeDelete(arguments)
         else -> throw IOException(
-            "Неизвестный инструмент. Разрешены list_files, read_file, search_files, create_file, create_directory, update_file и delete_file."
+            "Неизвестный инструмент. Разрешены list_files, read_file, search_files, create_file, create_presentation, create_directory, update_file и delete_file."
         )
+    }
+
+    /**
+     * Собирает HTML-презентацию из структурированного описания слайдов.
+     * Модель присылает только содержание, вёрстку формирует приложение.
+     */
+    private fun proposePresentation(arguments: JSONObject): ToolExecutionResult {
+        val title = arguments.optString("title", "").trim()
+        if (title.isBlank()) throw IOException("Укажи заголовок презентации.")
+        val subtitle = arguments.optString("subtitle", "").trim()
+        val rawSlides = arguments.optJSONArray("slides")
+            ?: throw IOException("Для презентации нужен массив slides.")
+        if (rawSlides.length() == 0) throw IOException("Добавь хотя бы один слайд.")
+
+        val slides = (0 until rawSlides.length()).mapNotNull { index ->
+            val item = rawSlides.optJSONObject(index) ?: return@mapNotNull null
+            val heading = item.optString("heading", "").trim()
+            if (heading.isBlank()) return@mapNotNull null
+            val bullets = mutableListOf<String>()
+            item.optJSONArray("bullets")?.let { array ->
+                for (bulletIndex in 0 until array.length()) {
+                    val value = array.optString(bulletIndex, "").trim()
+                    if (value.isNotEmpty()) bullets += value
+                }
+            }
+            DeckSlide(
+                kicker = item.optString("kicker", "").trim(),
+                heading = heading,
+                text = item.optString("text", "").trim(),
+                bullets = bullets
+            )
+        }
+        if (slides.isEmpty()) throw IOException("Не удалось разобрать слайды: у каждого должен быть heading.")
+
+        val requestedPath = arguments.optString("path", "").trim()
+        val path = normalizeDeckPath(requestedPath, title)
+        if (findExisting(path) != null) throw IOException("Файл уже существует: $path")
+
+        val html = PresentationBuilder.build(title, subtitle, slides)
+        if (html.length > MAX_WRITE_CHARS) {
+            throw IOException("Презентация слишком большая: сократи число слайдов.")
+        }
+
+        val proposal = FileChangeProposal(FileChangeKind.CREATE, path, newContent = html)
+        return ToolExecutionResult(
+            "create_presentation", path,
+            "Создано предложение: HTML-презентация «$title» на ${slides.size} слайдов, файл $path. Файл ещё НЕ создан — он появится после подтверждения пользователем. После подтверждения файл открывается в браузере телефона.",
+            proposal
+        )
+    }
+
+    /** Путь презентации: всегда внутри папки проекта и всегда с расширением .html. */
+    private fun normalizeDeckPath(rawPath: String, title: String): String {
+        val fallback = "presentations/" + title.lowercase()
+            .replace(Regex("[^a-zа-я0-9]+"), "-")
+            .trim('-')
+            .take(40)
+            .ifBlank { "presentation" } + ".html"
+        var value = rawPath.ifBlank { fallback }.replace('\\', '/').trim('/')
+        if (!value.endsWith(".html", ignoreCase = true)) value += ".html"
+        val segments = segmentsOf(value)
+        if (segments.isEmpty()) throw IOException("Некорректный путь презентации.")
+        return segments.joinToString("/")
     }
 
     private fun proposeCreate(arguments: JSONObject): ToolExecutionResult {

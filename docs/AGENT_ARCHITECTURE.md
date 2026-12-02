@@ -72,7 +72,7 @@
 
 - Максимум 12 вызовов инструментов за цикл.
 - Максимальный размер результата одного инструмента — 18 000 символов.
-- Чтение: `list_files`, `read_file`, `search_files`. Предложения: `create_file`, `create_directory`, `update_file`, `delete_file`.
+- Чтение: `list_files`, `read_file`, `search_files`. Предложения: `create_file`, `create_presentation`, `create_directory`, `update_file`, `delete_file`.
 - Поддерживается разбор вызовов инструментов в JSON и XML-представлении.
 - Системная инструкция запрещает запись, удаление, shell и терминал.
 

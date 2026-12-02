@@ -42,7 +42,7 @@ API-ключ нельзя помещать в Git, исходники, ресу�
 
 У агента есть инструменты чтения и инструменты-предложения изменений:
 - чтение: `list_files`, `read_file`, `search_files`;
-- предложения: `create_file`, `create_directory`, `update_file`, `delete_file`.
+- предложения: `create_file`, `create_presentation`, `create_directory`, `update_file`, `delete_file`.
 
 Инструменты изменения не пишут на диск: они формируют `FileChangeProposal`, который применяется только после подтверждения пользователем в диалоге (или сразу, если включено автоприменение — см. ниже).
 

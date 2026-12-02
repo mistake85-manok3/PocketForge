@@ -139,6 +139,24 @@ class WorkspaceRepository(private val context: Context) {
         return createDirectoryIn(directory, name)
     }
 
+    /** Возвращает URI существующего файла проекта по относительному пути, если он есть. */
+    fun uriOf(rootUri: Uri, path: String): Uri? {
+        val root = DocumentFile.fromTreeUri(context, rootUri) ?: return null
+        val segments = try {
+            WorkspacePaths.segments(path)
+        } catch (_: IllegalArgumentException) {
+            return null
+        }
+        if (segments.isEmpty()) return null
+        val parent = try {
+            resolveDirectory(root, segments.dropLast(1))
+        } catch (_: IOException) {
+            return null
+        }
+        val file = parent.findFile(segments.last()) ?: return null
+        return if (file.isFile) file.uri else null
+    }
+
     private fun resolveDirectory(
         root: DocumentFile,
         segments: List<String>,
