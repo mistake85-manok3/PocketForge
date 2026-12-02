@@ -2,6 +2,7 @@ package space.pocketforge
 
 import android.os.Bundle
 import android.net.Uri
+import android.content.Intent
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.rememberLauncherForActivityResult
@@ -28,8 +29,10 @@ import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -256,6 +259,22 @@ private fun PocketForgeApp() {
                 messages.add(StoredMessage("assistant", "Результат изменений:\n" + report.joinToString("\n"), System.currentTimeMillis()))
                 persistChat()
                 status = if (autoApplyAgentChanges) "Изменения применены автоматически." else "Изменения обработаны."
+
+                // Если появилась HTML-презентация — сразу предлагаем открыть её в браузере.
+                val deck = items.firstOrNull { it.path.endsWith(".html", ignoreCase = true) }
+                if (deck != null) {
+                    val uri = repository.uriOf(rootUri, deck.path)
+                    if (uri != null) {
+                        val answer = snackbarHostState.showSnackbar(
+                            message = "Презентация готова: ${deck.path}",
+                            actionLabel = "Открыть",
+                            duration = SnackbarDuration.Long
+                        )
+                        if (answer == SnackbarResult.ActionPerformed) {
+                            openInBrowser(context, uri)
+                        }
+                    }
+                }
             }
         }
     }
@@ -1062,3 +1081,12 @@ private fun ChatsScreen(
     }
 }
 
+
+/** Открывает созданную HTML-презентацию в браузере телефона. */
+private fun openInBrowser(context: android.content.Context, uri: Uri) {
+    val intent = Intent(Intent.ACTION_VIEW).apply {
+        setDataAndType(uri, "text/html")
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    }
+    runCatching { context.startActivity(intent) }
+}

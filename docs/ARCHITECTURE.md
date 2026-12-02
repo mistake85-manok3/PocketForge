@@ -35,7 +35,7 @@ Room не подключён в текущем Version Catalog и зависим
 - AndroidX DocumentFile 1.0.1.
 - Java/Kotlin JVM target 17.
 
-Android-параметры приложения: namespace/applicationId `space.pocketforge`, minSdk 26, compileSdk/targetSdk 35. Текущая версия — 0.7.5 (versionCode 24).
+Android-параметры приложения: namespace/applicationId `space.pocketforge`, minSdk 26, compileSdk/targetSdk 35. Текущая версия — 0.8.0 (versionCode 25).
 
 ## 4. Основные компоненты
 
@@ -57,7 +57,7 @@ Android-параметры приложения: namespace/applicationId `space.
 - `ProjectContextProvider.kt` — подготовка структуры/контекста выбранного проекта.
 - `WorkspaceToolExecutor.kt` — проверка и выполнение доступных файловых инструментов.
 
-Агент читает проект инструментами `list_files`, `read_file`, `search_files` и предлагает изменения инструментами `create_file`, `create_directory`, `update_file`, `delete_file`. Инструменты изменения не пишут на диск: они возвращают `FileChangeProposal`, который применяется только после подтверждения в диалоге. В режиме автоприменения предложение применяется прямо в цикле агента, и модель получает фактический результат операции, поэтому не сообщает «ожидает подтверждения». Для каждого применения и удаления создаётся резервная копия в `.pocketforge-backups`, для изменений проверяется, что файл не менялся после подготовки предложения, результат пишется в `agent_journal.log`.
+Агент читает проект инструментами `list_files`, `read_file`, `search_files` и предлагает изменения инструментами `create_file`, `create_presentation`, `create_directory`, `update_file`, `delete_file`. Инструменты изменения не пишут на диск: они возвращают `FileChangeProposal`, который применяется только после подтверждения в диалоге. В режиме автоприменения предложение применяется прямо в цикле агента, и модель получает фактический результат операции, поэтому не сообщает «ожидает подтверждения». Для каждого применения и удаления создаётся резервная копия в `.pocketforge-backups`, для изменений проверяется, что файл не менялся после подготовки предложения, результат пишется в `agent_journal.log`.
 
 ### Workspace
 

@@ -71,6 +71,23 @@ fun WorkspaceScreen(
     var newDirName by remember { mutableStateOf("Новая папка") }
     var pendingDelete by remember { mutableStateOf<WorkspaceEntry?>(null) }
 
+    /** Системный список программ: браузер, редактор, просмотрщик — что есть на телефоне. */
+    fun openWithOtherApp(fileUri: Uri, name: String) {
+        val intent = Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(fileUri, mimeOf(name))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, "Открыть с помощью").apply {
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        try {
+            context.startActivity(chooser)
+            status = "Выбери приложение для $name."
+        } catch (_: Exception) {
+            status = "Не нашлось приложения, которое откроет $name."
+        }
+    }
+
     fun refresh(uri: Uri) {
         scope.launch {
             isLoading = true
@@ -217,6 +234,9 @@ fun WorkspaceScreen(
                                     Text((if (entry.isDirectory) "📁 " else "📄 ") + entry.name)
                                     if (!entry.isDirectory) Text("${entry.size} байт", style = MaterialTheme.typography.bodySmall)
                                 }
+                                if (!entry.isDirectory) {
+                                    TextButton(onClick = { openWithOtherApp(entry.uri, entry.name) }) { Text("Открыть") }
+                                }
                                 TextButton(onClick = { pendingDelete = entry }) { Text("Удалить") }
                             }
                         }
@@ -226,7 +246,12 @@ fun WorkspaceScreen(
         } else {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                 Text(editorName, style = MaterialTheme.typography.titleMedium)
-                TextButton(onClick = { selectedFile = null; currentDirectory?.let(::refresh) }) { Text("Закрыть") }
+                Row {
+                    selectedFile?.let { file ->
+                        TextButton(onClick = { openWithOtherApp(file, editorName) }) { Text("Открыть в…") }
+                    }
+                    TextButton(onClick = { selectedFile = null; currentDirectory?.let(::refresh) }) { Text("Закрыть") }
+                }
             }
             Text("Изменения сохраняются в исходный файл. Перед записью создаётся копия в .pocketforge-backups.", style = MaterialTheme.typography.bodySmall)
             OutlinedTextField(
@@ -369,3 +394,22 @@ fun WorkspaceScreen(
     }
 }
 
+
+/** MIME-тип по расширению: от него зависит, какие программы предложит система. */
+private fun mimeOf(name: String): String = when (name.substringAfterLast('.', "").lowercase()) {
+    "html", "htm" -> "text/html"
+    "md" -> "text/markdown"
+    "txt", "log", "kt", "kts", "java", "py", "js", "ts", "css", "sh", "bat", "ps1" -> "text/plain"
+    "json" -> "application/json"
+    "xml" -> "application/xml"
+    "csv" -> "text/csv"
+    "pdf" -> "application/pdf"
+    "png" -> "image/png"
+    "jpg", "jpeg" -> "image/jpeg"
+    "webp" -> "image/webp"
+    "gif" -> "image/gif"
+    "mp3" -> "audio/mpeg"
+    "mp4" -> "video/mp4"
+    "zip" -> "application/zip"
+    else -> "*/*"
+}
