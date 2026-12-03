@@ -153,6 +153,157 @@ class GitHubClient {
             }
         }
 
+
+    /** Reads the current file content and blob SHA for optimistic concurrency checks. */
+    suspend fun getFileSnapshot(token: String, owner: String, repo: String, path: String, ref: String): GitHubFileSnapshot =
+        withContext(Dispatchers.IO) {
+            requireSafeRepositoryPath(path)
+            requireSafeRef(ref)
+            val url = repoPath(owner, repo) + "/contents/" +
+                path.split('/').joinToString("/") { encodePathSegment(it) } + "?ref=" + encodeQuery(ref)
+            val json = requestJson(token, url)
+            if (json.optString("type") != "file") throw IOException("Указанный путь не является обычным файлом.")
+            val encoded = json.optString("content").replace("\\n", "")
+            val content = if (encoded.isBlank()) "" else try {
+                String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8)
+            } catch (_: IllegalArgumentException) {
+                throw IOException("GitHub вернул файл в неподдерживаемом формате.")
+            }
+            val sha = json.optString("sha")
+            if (sha.isBlank()) throw IOException("GitHub не вернул SHA файла; запись отменена.")
+            GitHubFileSnapshot(path, content, sha, ref)
+        }
+
+    /** Creates a dedicated working branch from the current base branch head. */
+    suspend fun createWorkingBranch(token: String, owner: String, repo: String, baseBranch: String, newBranch: String): String =
+        withContext(Dispatchers.IO) {
+            requireSafeRef(baseBranch)
+            requireSafeBranchName(newBranch)
+            val refJson = requestJson(token, repoPath(owner, repo) + "/git/ref/heads/" +
+                baseBranch.split('/').joinToString("%2F") { encodePathSegment(it) })
+            val baseSha = refJson.optJSONObject("object")?.optString("sha").orEmpty()
+            if (baseSha.isBlank()) throw IOException("Не удалось получить SHA базовой ветки.")
+            val body = JSONObject().put("ref", "refs/heads/$newBranch").put("sha", baseSha)
+            mutateJson(token, "POST", repoPath(owner, repo) + "/git/refs", body)
+            newBranch
+        }
+
+    /**
+     * Writes one file only after explicit user approval. For updates, expectedBlobSha
+     * must be the SHA captured when the proposal was prepared; GitHub rejects stale writes.
+     */
+    suspend fun applyApprovedFileChange(
+        token: String,
+        owner: String,
+        repo: String,
+        path: String,
+        content: String,
+        branch: String,
+        expectedBlobSha: String?,
+        commitMessage: String
+    ): GitHubWriteResult = withContext(Dispatchers.IO) {
+        requireSafeRepositoryPath(path)
+        requireSafeBranchName(branch)
+        require(content.length <= MAX_WRITE_CHARS) { "Файл превышает лимит записи PocketForge." }
+        require(commitMessage.isNotBlank() && commitMessage.length <= 200) { "Некорректное сообщение коммита." }
+        val payload = JSONObject()
+            .put("message", commitMessage)
+            .put("content", Base64.encodeToString(content.toByteArray(Charsets.UTF_8), Base64.NO_WRAP))
+            .put("branch", branch)
+        if (!expectedBlobSha.isNullOrBlank()) payload.put("sha", expectedBlobSha)
+        val result = mutateJson(
+            token, "PUT",
+            repoPath(owner, repo) + "/contents/" +
+                path.split('/').joinToString("/") { encodePathSegment(it) },
+            payload
+        )
+        val commitSha = result.optJSONObject("commit")?.optString("sha").orEmpty()
+        val contentSha = result.optJSONObject("content")?.optString("sha").orEmpty()
+        if (commitSha.isBlank() || contentSha.isBlank()) {
+            throw IOException("GitHub не подтвердил запись файла.")
+        }
+        GitHubWriteResult(commitSha, contentSha)
+    }
+
+    /** Creates a PR from a confirmed working branch; this is a separate approved action. */
+    suspend fun createPullRequest(
+        token: String,
+        owner: String,
+        repo: String,
+        title: String,
+        body: String,
+        head: String,
+        base: String,
+        draft: Boolean = true
+    ): GitHubPullRequestResult = withContext(Dispatchers.IO) {
+        requireSafeBranchName(head)
+        requireSafeRef(base)
+        require(title.isNotBlank() && title.length <= 200) { "Некорректный заголовок Pull Request." }
+        val payload = JSONObject()
+            .put("title", title)
+            .put("body", body.take(20_000))
+            .put("head", head)
+            .put("base", base)
+            .put("draft", draft)
+        val result = mutateJson(token, "POST", repoPath(owner, repo) + "/pulls", payload)
+        val number = result.optInt("number")
+        val url = result.optString("html_url")
+        if (number <= 0 || url.isBlank()) throw IOException("GitHub не подтвердил создание Pull Request.")
+        GitHubPullRequestResult(number, url, result.optString("title", title))
+    }
+
+    private fun mutateJson(token: String, method: String, path: String, payload: JSONObject): JSONObject {
+        require(token.isNotBlank()) { "Сначала добавь GitHub-токен в настройках." }
+        require(path.startsWith("/") && !path.startsWith("//")) { "Недопустимый путь GitHub API." }
+        val request = Request.Builder()
+            .url("https://api.github.com$path")
+            .header("Authorization", "Bearer ${token.trim()}")
+            .header("Accept", "application/vnd.github+json")
+            .header("X-GitHub-Api-Version", "2022-11-28")
+            .header("User-Agent", "PocketForge-Android")
+            .method(method, okhttp3.RequestBody.create(
+                okhttp3.MediaType.parse("application/json; charset=utf-8"), payload.toString()
+            ))
+            .build()
+        http.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
+            if (!response.isSuccessful) {
+                val detail = runCatching { JSONObject(body).optString("message") }.getOrNull().orEmpty().take(300)
+                throw IOException(when (response.code) {
+                    401 -> "GitHub отклонил токен. Проверь его в настройках."
+                    403 -> "GitHub запретил запись: проверь Contents: write и лимит API. $detail"
+                    404 -> "Репозиторий или ветка не найдены либо недоступны этому токену."
+                    409, 422 -> "GitHub отклонил изменение (возможно, ветка или файл изменились). $detail"
+                    else -> "Ошибка GitHub API при записи (${response.code}). $detail"
+                })
+            }
+            return try { JSONObject(body) } catch (_: Exception) {
+                throw IOException("GitHub вернул некорректный ответ после записи.")
+            }
+        }
+    }
+
+    private fun requireSafeRef(value: String) {
+        require(value.isNotBlank() && value.length <= 200 &&
+            !value.startsWith("-") && !value.contains("..") &&
+            !value.contains("\\\\") && !value.any { it.isWhitespace() }) {
+            "Некорректное имя ветки или ref."
+        }
+    }
+
+    private fun requireSafeBranchName(value: String) {
+        requireSafeRef(value)
+        require(value.matches(Regex("[A-Za-z0-9._/-]+")) &&
+            !value.startsWith("/") && !value.endsWith("/") &&
+            !value.contains("//") && !value.contains("@{")) {
+            "Некорректное имя рабочей ветки."
+        }
+    }
+
+    companion object {
+        const val MAX_WRITE_CHARS = 100_000
+    }
+
     private fun requestJson(token: String, path: String): JSONObject {
         val response = request(token, path)
         return try { JSONObject(response) } catch (_: Exception) { throw IOException("GitHub вернул некорректный JSON.") }
