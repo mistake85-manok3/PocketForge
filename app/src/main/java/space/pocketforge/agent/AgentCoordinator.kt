@@ -187,7 +187,7 @@ class AgentCoordinator(
         const val MAX_TOOL_RESULT_CHARS = 18_000
         val WRITE_TOOLS = setOf("create_file", "create_presentation", "create_directory", "update_file", "delete_file")
 
-        const val GITHUB_READ_TOOLS_PROMPT = """
+        val GITHUB_READ_TOOLS_PROMPT = """
 
 ДОПОЛНИТЕЛЬНЫЕ ИНСТРУМЕНТЫ GITHUB (только чтение; доступны только при включённом навыке github.repository):
 - github_list_repositories: arguments.page — номер страницы, начиная с 1.
