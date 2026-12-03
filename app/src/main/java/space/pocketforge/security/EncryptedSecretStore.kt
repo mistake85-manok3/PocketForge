@@ -40,6 +40,44 @@ class EncryptedSecretStore(context: Context) {
 
     fun clearApiKey() { preferences.edit().remove(KEY_CIPHERTEXT).remove(KEY_IV).apply() }
 
+    fun saveGitHubToken(value: String) {
+        saveSecret(GITHUB_TOKEN_CIPHERTEXT, GITHUB_TOKEN_IV, value)
+    }
+
+    fun readGitHubToken(): String? = readSecret(GITHUB_TOKEN_CIPHERTEXT, GITHUB_TOKEN_IV)
+
+    fun clearGitHubToken() {
+        preferences.edit().remove(GITHUB_TOKEN_CIPHERTEXT).remove(GITHUB_TOKEN_IV).apply()
+    }
+
+    private fun saveSecret(ciphertextKey: String, ivKey: String, value: String) {
+        if (value.isBlank()) {
+            preferences.edit().remove(ciphertextKey).remove(ivKey).apply()
+            return
+        }
+        val cipher = Cipher.getInstance(TRANSFORMATION)
+        cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
+        val encrypted = cipher.doFinal(value.trim().toByteArray(Charsets.UTF_8))
+        preferences.edit()
+            .putString(ciphertextKey, Base64.encodeToString(encrypted, Base64.NO_WRAP))
+            .putString(ivKey, Base64.encodeToString(cipher.iv, Base64.NO_WRAP))
+            .apply()
+    }
+
+    private fun readSecret(ciphertextKey: String, ivKey: String): String? {
+        val ciphertext = preferences.getString(ciphertextKey, null) ?: return null
+        val iv = preferences.getString(ivKey, null) ?: return null
+        return try {
+            val cipher = Cipher.getInstance(TRANSFORMATION)
+            cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(128, Base64.decode(iv, Base64.NO_WRAP)))
+            String(cipher.doFinal(Base64.decode(ciphertext, Base64.NO_WRAP)), Charsets.UTF_8)
+        } catch (_: Exception) {
+            preferences.edit().remove(ciphertextKey).remove(ivKey).apply()
+            null
+        }
+    }
+
+
     private fun getOrCreateKey(): SecretKey {
         val keyStore = KeyStore.getInstance(ANDROID_KEY_STORE).apply { load(null) }
         (keyStore.getKey(KEY_ALIAS, null) as? SecretKey)?.let { return it }
@@ -58,5 +96,7 @@ class EncryptedSecretStore(context: Context) {
         const val TRANSFORMATION = "AES/GCM/NoPadding"
         const val KEY_CIPHERTEXT = "api_key_ciphertext"
         const val KEY_IV = "api_key_iv"
+        const val GITHUB_TOKEN_CIPHERTEXT = "github_token_ciphertext"
+        const val GITHUB_TOKEN_IV = "github_token_iv"
     }
 }
