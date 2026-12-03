@@ -28,10 +28,7 @@
       "description": "Создание рабочей ветки, подготовка diff, коммиты и Pull Request с подтверждением.",
       "instructions": "skills/github/SKILL.md",
       "tools": [
-        "github_create_branch",
-        "github_propose_file_change",
-        "github_commit_changes",
-        "github_create_pull_request"
+        "github_propose_file_change"
       ]
     }
   ],
