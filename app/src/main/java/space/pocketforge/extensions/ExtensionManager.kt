@@ -118,18 +118,21 @@ class ExtensionManager(context: Context) {
     fun loadSkillInstructions(enabledSkillIds: Set<String>): String {
         if (enabledSkillIds.isEmpty()) return ""
         val sections = mutableListOf<String>()
-        scanInstalled().forEach { extension ->
-            extension.skills.filter { it.id in enabledSkillIds }.forEach { skill ->
+        var remaining = MAX_SKILL_CONTEXT_CHARS
+        for (extension in scanInstalled()) {
+            for (skill in extension.skills) {
+                if (skill.id !in enabledSkillIds || remaining <= 0) continue
                 val file = safeChild(extension.directory, skill.instructionsPath)
-                if (file.isFile && file.length() <= MAX_ENTRY_BYTES) {
-                    val instructions = runCatching { file.readText(Charsets.UTF_8).trim() }.getOrNull()
-                    if (!instructions.isNullOrBlank()) {
-                        sections += "### Навык: ${skill.name} (${skill.id})\n$instructions"
-                    }
+                if (!file.isFile || file.length() > MAX_SKILL_INSTRUCTION_BYTES) continue
+                val instructions = runCatching { file.readText(Charsets.UTF_8).trim() }.getOrNull()
+                if (!instructions.isNullOrBlank()) {
+                    val section = "### Навык: ${skill.name} (${skill.id})\\n$instructions"
+                    sections += section.take(remaining)
+                    remaining -= section.length
                 }
             }
         }
-        return sections.joinToString("\n\n")
+        return sections.joinToString("\\n\\n")
     }
 
     private fun parseExtension(raw: String, directory: File): InstalledExtension {
@@ -194,6 +197,8 @@ class ExtensionManager(context: Context) {
         const val MAX_ENTRY_BYTES = 2L * 1024 * 1024
         const val MAX_TOTAL_BYTES = 8L * 1024 * 1024
         const val MAX_SKILLS = 30
+        const val MAX_SKILL_INSTRUCTION_BYTES = 64L * 1024
+        const val MAX_SKILL_CONTEXT_CHARS = 24_000
         const val MAX_PATH_DEPTH = 8
         private val ID_PATTERN = Regex("[a-zA-Z0-9][a-zA-Z0-9._-]{1,79}")
         private val VERSION_PATTERN = Regex("[0-9]+\\.[0-9]+\\.[0-9]+(?:[-+][a-zA-Z0-9.-]+)?")
