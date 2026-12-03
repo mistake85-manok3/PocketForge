@@ -55,6 +55,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import space.pocketforge.agent.AgentCoordinator
+import space.pocketforge.agent.GitHubChangeProposal
 import space.pocketforge.agent.AgentJournal
 import space.pocketforge.ai.AnthropicMessagesClient
 import space.pocketforge.ai.ChatTurn
@@ -130,6 +131,11 @@ private fun PocketForgeApp() {
         }
     }
     var pendingProposals by remember { mutableStateOf<List<FileChangeProposal>>(emptyList()) }
+    var pendingGitHubProposal by remember { mutableStateOf<GitHubChangeProposal?>(null) }
+    var pendingPullRequestProposal by remember { mutableStateOf<GitHubChangeProposal?>(null) }
+    var pendingPullRequestBranch by remember { mutableStateOf<String?>(null) }
+    var isApplyingGitHubChange by remember { mutableStateOf(false) }
+    var isCreatingGitHubPr by remember { mutableStateOf(false) }
     val journal = remember { AgentJournal(context) }
     val chatStore = remember { ChatStore(context) }
     val extensionManager = remember { ExtensionManager(context) }
@@ -300,6 +306,56 @@ private fun PocketForgeApp() {
                             openInBrowser(context, uri)
                         }
                     }
+                }
+            }
+        }
+    }
+
+    val applyGitHubChange: (GitHubChangeProposal) -> Unit = { proposal ->
+        if (githubToken.isBlank()) status = "Сначала добавь GitHub-токен в настройках."
+        else {
+            isApplyingGitHubChange = true
+            scope.launch {
+                try {
+                    val safeName = proposal.path.substringAfterLast('/').substringBeforeLast('.').lowercase()
+                        .replace(Regex("[^a-z0-9-]+"), "-").trim('-').take(32).ifBlank { "change" }
+                    val branchName = "pocketforge/$safeName-${System.currentTimeMillis()}"
+                    withContext(Dispatchers.IO) {
+                        githubClient.createWorkingBranch(githubToken, proposal.owner, proposal.repo, proposal.baseBranch, branchName)
+                        githubClient.applyApprovedFileChange(githubToken, proposal.owner, proposal.repo, proposal.path,
+                            proposal.content, branchName, proposal.expectedBlobSha, proposal.commitMessage)
+                    }
+                    pendingPullRequestProposal = proposal
+                    pendingPullRequestBranch = branchName
+                    status = "Изменение записано в отдельную ветку $branchName. Основная ветка не затронута."
+                } catch (error: Exception) {
+                    status = "Не удалось записать изменение в GitHub: ${error.message ?: "ошибка"}"
+                } finally {
+                    isApplyingGitHubChange = false
+                    pendingGitHubProposal = null
+                }
+            }
+        }
+    }
+
+    val createGitHubPullRequest: () -> Unit = {
+        val proposal = pendingPullRequestProposal
+        val head = pendingPullRequestBranch
+        if (proposal != null && !head.isNullOrBlank()) {
+            isCreatingGitHubPr = true
+            scope.launch {
+                try {
+                    val pr = withContext(Dispatchers.IO) {
+                        githubClient.createPullRequest(githubToken, proposal.owner, proposal.repo,
+                            proposal.pullRequestTitle, proposal.pullRequestBody, head, proposal.baseBranch, draft = true)
+                    }
+                    status = "Draft Pull Request #${pr.number} создан: ${pr.url}"
+                } catch (error: Exception) {
+                    status = "Не удалось создать Pull Request: ${error.message ?: "ошибка"}"
+                } finally {
+                    isCreatingGitHubPr = false
+                    pendingPullRequestProposal = null
+                    pendingPullRequestBranch = null
                 }
             }
         }
@@ -681,6 +737,7 @@ private fun PocketForgeApp() {
                                         messages[answerIndex] = messages[answerIndex].copy(text = result.answer + sources)
                                         status = "Агент завершил анализ. Использовано файлов: ${result.usedFiles.size}."
                                         pendingProposals = result.proposals
+                                        pendingGitHubProposal = result.githubProposals.lastOrNull()
                                     } else {
                                         if (protocol == "anthropic") {
                                             anthropicClient.send(baseUrl, apiKey, modelId, history, onToken)
@@ -754,6 +811,42 @@ private fun PocketForgeApp() {
         )
     }
 }
+
+    pendingGitHubProposal?.let { proposal ->
+        AlertDialog(
+            onDismissRequest = { if (!isApplyingGitHubChange) pendingGitHubProposal = null },
+            title = { Text("Проверка изменения GitHub") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text("${proposal.owner}/${proposal.repo} · ${proposal.path}", style = MaterialTheme.typography.titleSmall)
+                    Text("Базовая ветка: ${proposal.baseBranch}. Будет создана отдельная ветка PocketForge; основная ветка не изменится.")
+                    Text("Было:", style = MaterialTheme.typography.labelLarge)
+                    Text(proposal.originalContent.take(5000).ifBlank { "(пустой файл)" }, style = MaterialTheme.typography.bodySmall)
+                    Text("Станет:", style = MaterialTheme.typography.labelLarge)
+                    Text(proposal.content.take(5000).ifBlank { "(пустой файл)" }, style = MaterialTheme.typography.bodySmall)
+                    if (proposal.originalContent.length > 5000 || proposal.content.length > 5000) Text("Показаны первые 5000 символов каждой версии.", style = MaterialTheme.typography.labelSmall)
+                    Text("Коммит: ${proposal.commitMessage}. Запись произойдёт только после подтверждения.", style = MaterialTheme.typography.bodySmall)
+                }
+            },
+            confirmButton = { TextButton(enabled = !isApplyingGitHubChange, onClick = { applyGitHubChange(proposal) }) { Text(if (isApplyingGitHubChange) "Записываем…" else "Подтвердить запись") } },
+            dismissButton = { TextButton(enabled = !isApplyingGitHubChange, onClick = { pendingGitHubProposal = null; status = "Предложение изменения GitHub отклонено." }) { Text("Отклонить") } }
+        )
+    }
+
+    pendingPullRequestProposal?.let { proposal ->
+        AlertDialog(
+            onDismissRequest = { if (!isCreatingGitHubPr) { pendingPullRequestProposal = null; pendingPullRequestBranch = null } },
+            title = { Text("Создать Pull Request?") },
+            text = { Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(proposal.pullRequestTitle, style = MaterialTheme.typography.titleSmall)
+                Text("Из ветки: ${pendingPullRequestBranch.orEmpty()}")
+                Text("В базовую ветку: ${proposal.baseBranch}")
+                Text("Будет создан Draft PR. Это отдельное действие и требует отдельного подтверждения.")
+            } },
+            confirmButton = { TextButton(enabled = !isCreatingGitHubPr, onClick = { createGitHubPullRequest() }) { Text(if (isCreatingGitHubPr) "Создаём…" else "Создать Draft PR") } },
+            dismissButton = { TextButton(enabled = !isCreatingGitHubPr, onClick = { pendingPullRequestProposal = null; pendingPullRequestBranch = null; status = "Ветка сохранена на GitHub; создание Pull Request отменено." }) { Text("Не создавать") } }
+        )
+    }
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
