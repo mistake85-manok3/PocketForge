@@ -54,7 +54,7 @@ class ExtensionManager(context: Context) {
                         val entry = zip.nextEntry ?: break
                         entries++
                         if (entries > MAX_ENTRIES) throw IOException("В архиве слишком много элементов.")
-                        val name = normalizeEntryName(entry.name)
+                        val name = normalizeEntryName(if (entry.isDirectory) entry.name.trimEnd('/') else entry.name)
                         if (!seen.add(name)) throw IOException("В архиве повторяется путь: $name")
                         if (entry.isDirectory) {
                             val directory = safeChild(staging, name)
