@@ -12,6 +12,7 @@ data class GitHubChangeProposal(
     val content: String,
     val baseBranch: String,
     val expectedBlobSha: String,
+    val originalContent: String,
     val commitMessage: String,
     val pullRequestTitle: String,
     val pullRequestBody: String
@@ -34,7 +35,7 @@ class GitHubToolExecutor(private val token: String, private val client: GitHubCl
         val message = args.optString("commit_message").ifBlank { "Update $path" }.take(200)
         val prTitle = args.optString("pull_request_title").ifBlank { message }.take(200)
         val prBody = args.optString("pull_request_body").take(20_000)
-        return GitHubChangeProposal(owner, repo, path, content, base, snapshot.blobSha, message, prTitle, prBody)
+        return GitHubChangeProposal(owner, repo, path, content, base, snapshot.blobSha, snapshot.content, message, prTitle, prBody)
     }
 
     suspend fun execute(tool: String, args: JSONObject): ToolExecutionResult {
