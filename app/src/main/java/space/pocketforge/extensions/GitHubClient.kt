@@ -3,6 +3,7 @@ package space.pocketforge.extensions
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
@@ -280,7 +281,7 @@ class GitHubClient {
             .header("X-GitHub-Api-Version", "2022-11-28")
             .header("User-Agent", "PocketForge-Android")
             .method(method, okhttp3.RequestBody.create(
-                okhttp3.MediaType.parse("application/json; charset=utf-8"), payload.toString()
+                "application/json; charset=utf-8".toMediaType(), payload.toString()
             ))
             .build()
         http.newCall(request).execute().use { response ->
