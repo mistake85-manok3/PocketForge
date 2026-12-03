@@ -2,7 +2,7 @@ name: Android CI
 
 on:
   push:
-    branches: [main, "stage-1/**", "stage-2/**", "stage-3/**"]
+    branches: [main, "stage-1/**", "stage-2/**", "stage-3/**", "feature/extensions-system"]
   pull_request:
     branches: [main]
 
@@ -42,6 +42,20 @@ jobs:
       - name: Собрать подписанный Release APK (если настроен ключ)
         if: env.POCKETFORGE_KEYSTORE_BASE64 != ''
         run: gradle assembleRelease
+      - name: Собрать пакет GitHub-плагина
+        if: github.ref == 'refs/heads/feature/extensions-system'
+        run: |
+          cd extensions/github
+          zip -r "$GITHUB_WORKSPACE/PocketForge-GitHub-0.1.0.pfplugin" manifest.json skills
+          cd "$GITHUB_WORKSPACE"
+      - name: Сохранить пакет плагина как артефакт
+        if: github.ref == 'refs/heads/feature/extensions-system'
+        uses: actions/upload-artifact@v4
+        with:
+          name: PocketForge-GitHub-plugin
+          path: PocketForge-GitHub-0.1.0.pfplugin
+          if-no-files-found: error
+          retention-days: 30
       - name: Сохранить APK как артефакт
         uses: actions/upload-artifact@v4
         with:
