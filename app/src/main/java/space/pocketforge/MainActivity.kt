@@ -76,6 +76,7 @@ import space.pocketforge.workspace.WorkspaceRepository
 import space.pocketforge.workspace.WorkspaceScreen
 import space.pocketforge.extensions.ExtensionManager
 import space.pocketforge.extensions.InstalledExtension
+import space.pocketforge.extensions.GitHubClient
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -132,6 +133,8 @@ private fun PocketForgeApp() {
     val journal = remember { AgentJournal(context) }
     val chatStore = remember { ChatStore(context) }
     val extensionManager = remember { ExtensionManager(context) }
+    val githubClient = remember { GitHubClient() }
+    var githubConnectionStatus by remember { mutableStateOf("GitHub ещё не проверен.") }
     var installedExtensions by remember { mutableStateOf(extensionManager.scanInstalled()) }
     var enabledSkillIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     val extensionFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -428,6 +431,18 @@ private fun PocketForgeApp() {
             onApiKeyChange = { draftKey = it },
             githubToken = draftGithubToken,
             onGitHubTokenChange = { draftGithubToken = it },
+            githubConnectionStatus = githubConnectionStatus,
+            onTestGitHub = {
+                scope.launch {
+                    githubConnectionStatus = "Проверяем токен GitHub…"
+                    try {
+                        val login = withContext(Dispatchers.IO) { githubClient.validateToken(draftGithubToken) }
+                        githubConnectionStatus = "Подключено как @$login"
+                    } catch (error: Exception) {
+                        githubConnectionStatus = "Ошибка подключения: ${error.message ?: "не удалось проверить токен"}"
+                    }
+                }
+            },
             availability = availability,
             catalog = catalog,
             isCatalogLoading = isCatalogLoading,
@@ -822,6 +837,8 @@ private fun SettingsScreen(
     onApiKeyChange: (String) -> Unit,
     githubToken: String,
     onGitHubTokenChange: (String) -> Unit,
+    githubConnectionStatus: String,
+    onTestGitHub: () -> Unit,
     availability: ModelAvailability,
     catalog: ModelCatalog,
     isCatalogLoading: Boolean,
@@ -935,6 +952,10 @@ private fun SettingsScreen(
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Text(githubConnectionStatus, style = MaterialTheme.typography.bodySmall)
+        Button(onClick = onTestGitHub, modifier = Modifier.fillMaxWidth(), enabled = githubToken.isNotBlank()) {
+            Text("Проверить подключение к GitHub")
+        }
         val availabilityDot = when (availability.state) {
             AvailabilityState.AVAILABLE -> "🟢"
             AvailabilityState.UNAVAILABLE -> "🔴"
