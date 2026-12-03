@@ -1,0 +1,48 @@
+{
+  "formatVersion": 1,
+  "id": "pocketforge.github",
+  "name": "GitHub",
+  "version": "0.1.0",
+  "description": "Работа ИИ-агента с репозиториями GitHub: чтение, поиск, ветки, изменения, коммиты и Pull Request.",
+  "minAppVersion": "0.9.0",
+  "author": "PocketForge",
+  "skills": [
+    {
+      "id": "github.repository",
+      "name": "Работа с репозиториями GitHub",
+      "description": "Изучение структуры репозитория, чтение файлов, поиск по коду и анализ истории.",
+      "instructions": "skills/github/SKILL.md",
+      "tools": [
+        "github_list_repositories",
+        "github_get_repository",
+        "github_list_files",
+        "github_read_file",
+        "github_search_code",
+        "github_list_branches",
+        "github_list_commits"
+      ]
+    },
+    {
+      "id": "github.changes",
+      "name": "Изменение проектов на GitHub",
+      "description": "Создание рабочей ветки, подготовка diff, коммиты и Pull Request с подтверждением.",
+      "instructions": "skills/github/SKILL.md",
+      "tools": [
+        "github_create_branch",
+        "github_propose_file_change",
+        "github_commit_changes",
+        "github_create_pull_request"
+      ]
+    }
+  ],
+  "capabilities": [
+    {
+      "provider": "github",
+      "permissions": [
+        "repository.read",
+        "repository.write",
+        "pull_request.write"
+      ]
+    }
+  ]
+}
