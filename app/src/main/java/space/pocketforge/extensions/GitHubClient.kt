@@ -182,6 +182,7 @@ class GitHubClient {
                 path.split('/').joinToString("/") { encodePathSegment(it) } + "?ref=" + encodeQuery(ref)
             val json = requestJson(token, url)
             if (json.optString("type") != "file") throw IOException("Указанный путь не является обычным файлом.")
+            if (json.optLong("size", 0L) > MAX_SNAPSHOT_BYTES) throw IOException("Файл слишком большой для безопасного просмотра и изменения через PocketForge (лимит 1 МБ).")
             val encoded = json.optString("content").replace("\n", "")
             val content = if (encoded.isBlank()) "" else try {
                 String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8)
@@ -321,6 +322,7 @@ class GitHubClient {
 
     companion object {
         const val MAX_WRITE_CHARS = 100_000
+        const val MAX_SNAPSHOT_BYTES = 1_000_000
     }
 
     private fun requestJson(token: String, path: String): JSONObject {
