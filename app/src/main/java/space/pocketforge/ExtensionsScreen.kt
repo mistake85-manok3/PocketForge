@@ -36,7 +36,7 @@ internal fun ExtensionsScreen(
             TextButton(onClick = onBack) { Text("Назад") }
         }
         Text(
-            "Установленные пакеты хранятся отдельно от проекта. Отметь навыки, которые должен учитывать текущий чат.",
+            "Установленные пакеты хранятся отдельно от проекта. Выбор навыков сохраняется отдельно для каждого чата. Подключение инструкций и реальных инструментов к агенту — следующий этап.",
             style = MaterialTheme.typography.bodyMedium
         )
         Button(onClick = onImport, modifier = Modifier.fillMaxWidth()) {
