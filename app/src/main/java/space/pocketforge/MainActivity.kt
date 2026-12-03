@@ -446,7 +446,12 @@ private fun PocketForgeApp() {
             extensions = installedExtensions,
             enabledSkillIds = enabledSkillIds,
             onToggleSkill = { skillId, enabled ->
-                enabledSkillIds = if (enabled) enabledSkillIds + skillId else enabledSkillIds - skillId
+                enabledSkillIds = when {
+                    skillId == "github.changes" && enabled -> enabledSkillIds + setOf("github.repository", "github.changes")
+                    skillId == "github.repository" && !enabled -> enabledSkillIds - setOf("github.repository", "github.changes")
+                    enabled -> enabledSkillIds + skillId
+                    else -> enabledSkillIds - skillId
+                }
                 persistChat()
                 status = if (enabled) "Навык включён для текущего чата." else "Навык выключен для текущего чата."
             },
