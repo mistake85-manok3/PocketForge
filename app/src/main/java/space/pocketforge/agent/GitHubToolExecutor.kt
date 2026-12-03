@@ -4,8 +4,39 @@ import org.json.JSONObject
 import space.pocketforge.extensions.GitHubClient
 import java.io.IOException
 
-/** Read-only GitHub tools. The token is injected locally and is never exposed to the model. */
+
+data class GitHubChangeProposal(
+    val owner: String,
+    val repo: String,
+    val path: String,
+    val content: String,
+    val baseBranch: String,
+    val expectedBlobSha: String,
+    val commitMessage: String,
+    val pullRequestTitle: String,
+    val pullRequestBody: String
+)
+
+/** GitHub tools. The token is injected locally and is never exposed to the model. */
 class GitHubToolExecutor(private val token: String, private val client: GitHubClient = GitHubClient()) {
+
+    /** Builds a reviewable proposal without writing anything to GitHub. */
+    suspend fun prepareFileChange(args: JSONObject): GitHubChangeProposal {
+        if (token.isBlank()) throw IOException("Добавь GitHub-токен в настройках PocketForge.")
+        val owner = args.optString("owner").trim()
+        val repo = args.optString("repo").trim()
+        val path = args.optString("path").trim()
+        val repository = client.getRepository(token, owner, repo)
+        val base = args.optString("base_branch").ifBlank { repository.defaultBranch }
+        val snapshot = client.getFileSnapshot(token, owner, repo, path, base)
+        val content = args.optString("content")
+        if (content.length > GitHubClient.MAX_WRITE_CHARS) throw IOException("Предлагаемый файл превышает лимит 100 000 символов.")
+        val message = args.optString("commit_message").ifBlank { "Update $path" }.take(200)
+        val prTitle = args.optString("pull_request_title").ifBlank { message }.take(200)
+        val prBody = args.optString("pull_request_body").take(20_000)
+        return GitHubChangeProposal(owner, repo, path, content, base, snapshot.blobSha, message, prTitle, prBody)
+    }
+
     suspend fun execute(tool: String, args: JSONObject): ToolExecutionResult {
         if (token.isBlank()) throw IOException("Добавь GitHub-токен в настройках PocketForge.")
         val owner = args.optString("owner").trim()
