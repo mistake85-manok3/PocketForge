@@ -113,6 +113,8 @@ private fun PocketForgeApp() {
     var catalog by remember { mutableStateOf(ModelCatalog(emptyList(), "Список моделей ещё не загружен.")) }
     var isCatalogLoading by remember { mutableStateOf(false) }
     var apiKey by remember { mutableStateOf(secretStore.readApiKey().orEmpty()) }
+    var githubToken by remember { mutableStateOf(secretStore.readGitHubToken().orEmpty()) }
+    var draftGithubToken by remember { mutableStateOf(githubToken) }
     val backupManager = remember { SettingsBackupManager(context) }
     var draftKey by remember { mutableStateOf(apiKey) }
     var input by remember { mutableStateOf("") }
@@ -424,6 +426,8 @@ private fun PocketForgeApp() {
             },
             apiKey = draftKey,
             onApiKeyChange = { draftKey = it },
+            githubToken = draftGithubToken,
+            onGitHubTokenChange = { draftGithubToken = it },
             availability = availability,
             catalog = catalog,
             isCatalogLoading = isCatalogLoading,
@@ -451,7 +455,9 @@ private fun PocketForgeApp() {
                 preferences.modelId = modelId
                 preferences.protocol = protocol
                 secretStore.saveApiKey(draftKey)
+                secretStore.saveGitHubToken(draftGithubToken)
                 apiKey = draftKey
+                githubToken = draftGithubToken
                 persistChat()
                 status = "Настройки сохранены на устройстве."
                 showSettings = false
@@ -543,7 +549,22 @@ private fun PocketForgeApp() {
                         .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                 ) {
-                    val availabilityDot = when (availability.state) {
+                    Text("Доступ к GitHub", style = MaterialTheme.typography.titleMedium)
+        OutlinedTextField(
+            value = githubToken,
+            onValueChange = onGitHubTokenChange,
+            modifier = Modifier.fillMaxWidth(),
+            label = { Text("GitHub Personal Access Token") },
+            placeholder = { Text("github_pat_…") },
+            visualTransformation = PasswordVisualTransformation(),
+            singleLine = true
+        )
+        Text(
+            "Токен хранится отдельно от ключа ИИ и шифруется через Android Keystore. Он не передаётся модели. Для чтения репозиториев достаточно read-доступа; права записи будем запрашивать только для соответствующих операций.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        val availabilityDot = when (availability.state) {
                         AvailabilityState.AVAILABLE -> "🟢"
                         AvailabilityState.UNAVAILABLE -> "🔴"
                         AvailabilityState.UNKNOWN -> "🟡"
@@ -814,6 +835,8 @@ private fun SettingsScreen(
     onPresetSelect: (ProviderPreset) -> Unit,
     apiKey: String,
     onApiKeyChange: (String) -> Unit,
+    githubToken: String,
+    onGitHubTokenChange: (String) -> Unit,
     availability: ModelAvailability,
     catalog: ModelCatalog,
     isCatalogLoading: Boolean,
