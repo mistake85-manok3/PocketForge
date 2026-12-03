@@ -10,7 +10,6 @@ import space.pocketforge.ai.ChatTurn
 import space.pocketforge.ai.OpenAiCompatibleClient
 import space.pocketforge.workspace.FileChangeProposal
 import space.pocketforge.extensions.ExtensionManager
-import space.pocketforge.extensions.GitHubChangeProposal
 import java.io.IOException
 
 data class AgentRunResult(
