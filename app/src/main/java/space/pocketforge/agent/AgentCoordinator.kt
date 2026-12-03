@@ -81,7 +81,7 @@ class AgentCoordinator(
                 else openAi.complete(baseUrl, apiKey, model, history)
             val command = parseCommand(raw) ?: return AgentRunResult(raw.trim(), usedFiles.toList(), actions, proposals.values.toList(), githubProposals.values.toList())
             if (command.optString("type") == "final") {
-                return AgentRunResult(command.optString("answer", raw).trim(), usedFiles.toList(), actions, proposals.values.toList())
+                return AgentRunResult(command.optString("answer", raw).trim(), usedFiles.toList(), actions, proposals.values.toList(), githubProposals.values.toList())
             }
             if (command.optString("type") != "tool_call") return AgentRunResult(raw.trim(), usedFiles.toList(), actions, proposals.values.toList())
 
