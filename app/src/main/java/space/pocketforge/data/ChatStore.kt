@@ -29,7 +29,8 @@ data class ChatSession(
     val updatedAt: Long,
     val messages: List<StoredMessage>,
     val agentMode: Boolean = false,
-    val fullAccess: Boolean = false
+    val fullAccess: Boolean = false,
+    val enabledSkillIds: Set<String> = emptySet()
 ) {
     val lastActivity: Long get() = messages.lastOrNull()?.timestamp?.takeIf { it > 0 } ?: updatedAt
 }
@@ -79,6 +80,7 @@ class ChatStore(context: Context) {
                     .put("updatedAt", session.updatedAt)
                     .put("agentMode", session.agentMode)
                     .put("fullAccess", session.fullAccess)
+                    .put("enabledSkillIds", JSONArray(session.enabledSkillIds.sorted()))
                     .put("messages", messages)
             )
         }
@@ -123,7 +125,12 @@ class ChatStore(context: Context) {
                 updatedAt = item.optLong("updatedAt", 0L),
                 messages = messages.toList(),
                 agentMode = item.optBoolean("agentMode", false),
-                fullAccess = item.optBoolean("fullAccess", false)
+                fullAccess = item.optBoolean("fullAccess", false),
+                enabledSkillIds = item.optJSONArray("enabledSkillIds")?.let { skills ->
+                    (0 until skills.length()).mapNotNull { skillIndex ->
+                        skills.optString(skillIndex).takeIf { it.isNotBlank() && it.length <= 120 }
+                    }.toSet()
+                } ?: emptySet()
             )
         }
     }
