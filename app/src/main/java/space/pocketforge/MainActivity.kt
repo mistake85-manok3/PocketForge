@@ -74,6 +74,8 @@ import space.pocketforge.security.SettingsBackupManager
 import space.pocketforge.workspace.FileChangeProposal
 import space.pocketforge.workspace.WorkspaceRepository
 import space.pocketforge.workspace.WorkspaceScreen
+import space.pocketforge.extensions.ExtensionManager
+import space.pocketforge.extensions.InstalledExtension
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -100,6 +102,7 @@ private fun PocketForgeApp() {
     val scope = rememberCoroutineScope()
 
     var showSettings by remember { mutableStateOf(false) }
+    var showExtensions by remember { mutableStateOf(false) }
     var showWorkspace by remember { mutableStateOf(false) }
     var projectRootUri by remember { mutableStateOf(context.getSharedPreferences("workspace_preferences", 0).getString("root_uri", null)?.let(Uri::parse)) }
     var agentMode by remember { mutableStateOf(preferences.agentMode) }
@@ -126,6 +129,22 @@ private fun PocketForgeApp() {
     var pendingProposals by remember { mutableStateOf<List<FileChangeProposal>>(emptyList()) }
     val journal = remember { AgentJournal(context) }
     val chatStore = remember { ChatStore(context) }
+    val extensionManager = remember { ExtensionManager(context) }
+    var installedExtensions by remember { mutableStateOf(extensionManager.scanInstalled()) }
+    var enabledSkillIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    val extensionFilePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) {
+            scope.launch {
+                try {
+                    withContext(Dispatchers.IO) { extensionManager.importPackage(uri) }
+                    installedExtensions = withContext(Dispatchers.IO) { extensionManager.scanInstalled() }
+                    status = "Расширение установлено. Выбери нужные навыки для этого чата."
+                } catch (error: Exception) {
+                    status = "Не удалось импортировать расширение: ${error.message ?: "ошибка пакета"}"
+                }
+            }
+        }
+    }
     val sessions = remember { mutableStateListOf<ChatSession>().apply { addAll(chatStore.load()) } }
     var currentChatId by remember { mutableStateOf(sessions.firstOrNull()?.id) }
     var showChats by remember { mutableStateOf(false) }
@@ -145,6 +164,7 @@ private fun PocketForgeApp() {
         projectRootUri = session.projectRootUri?.let(Uri::parse)
         agentMode = session.agentMode
         autoApplyAgentChanges = session.fullAccess
+        enabledSkillIds = session.enabledSkillIds
     }
 
     val persistChat: () -> Unit = {
@@ -166,7 +186,8 @@ private fun PocketForgeApp() {
                     updatedAt = System.currentTimeMillis(),
                     messages = stored,
                     agentMode = agentMode,
-                    fullAccess = autoApplyAgentChanges
+                    fullAccess = autoApplyAgentChanges,
+                    enabledSkillIds = enabledSkillIds
                 )
                 val snapshot = sessions.toList()
                 scope.launch(Dispatchers.IO) { runCatching { chatStore.save(snapshot) } }
@@ -359,6 +380,18 @@ private fun PocketForgeApp() {
                 showWorkspace = false
             }
         )
+    } else if (showExtensions) {
+        ExtensionsScreen(
+            extensions = installedExtensions,
+            enabledSkillIds = enabledSkillIds,
+            onToggleSkill = { skillId, enabled ->
+                enabledSkillIds = if (enabled) enabledSkillIds + skillId else enabledSkillIds - skillId
+                persistChat()
+                status = if (enabled) "Навык включён для текущего чата." else "Навык выключен для текущего чата."
+            },
+            onImport = { extensionFilePicker.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) },
+            onBack = { showExtensions = false }
+        )
     } else if (showSettings) {
         SettingsScreen(
             baseUrl = baseUrl,
@@ -467,6 +500,7 @@ private fun PocketForgeApp() {
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     TextButton(onClick = { showChats = true }) { Text("Чаты") }
                     TextButton(onClick = { showWorkspace = true }) { Text("Проект") }
+                    TextButton(onClick = { installedExtensions = extensionManager.scanInstalled(); showExtensions = true }) { Text("Плагины") }
                     TextButton(onClick = { showSettings = true }) { Text("⚙", style = MaterialTheme.typography.titleLarge) }
                 }
             }
