@@ -126,13 +126,13 @@ class ExtensionManager(context: Context) {
                 if (!file.isFile || file.length() > MAX_SKILL_INSTRUCTION_BYTES) continue
                 val instructions = runCatching { file.readText(Charsets.UTF_8).trim() }.getOrNull()
                 if (!instructions.isNullOrBlank()) {
-                    val section = "### Навык: ${skill.name} (${skill.id})\\n$instructions"
+                    val section = "### Навык: ${skill.name} (${skill.id})\n$instructions"
                     sections += section.take(remaining)
                     remaining -= section.length
                 }
             }
         }
-        return sections.joinToString("\\n\\n")
+        return sections.joinToString("\n\n")
     }
 
     private fun parseExtension(raw: String, directory: File): InstalledExtension {
