@@ -181,7 +181,7 @@ class GitHubClient {
                 path.split('/').joinToString("/") { encodePathSegment(it) } + "?ref=" + encodeQuery(ref)
             val json = requestJson(token, url)
             if (json.optString("type") != "file") throw IOException("Указанный путь не является обычным файлом.")
-            val encoded = json.optString("content").replace("\\n", "")
+            val encoded = json.optString("content").replace("\n", "")
             val content = if (encoded.isBlank()) "" else try {
                 String(Base64.decode(encoded, Base64.DEFAULT), Charsets.UTF_8)
             } catch (_: IllegalArgumentException) {
