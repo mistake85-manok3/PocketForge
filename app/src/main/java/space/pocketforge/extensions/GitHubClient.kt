@@ -15,7 +15,7 @@ data class GitHubRepository(
     val fullName: String,
     val description: String,
     val defaultBranch: String,
-    val private: Boolean,
+    val isPrivate: Boolean,
     val htmlUrl: String
 )
 
@@ -194,7 +194,7 @@ class GitHubClient {
         fullName = optString("full_name"),
         description = optString("description"),
         defaultBranch = optString("default_branch"),
-        private = optBoolean("private"),
+        isPrivate = optBoolean("private"),
         htmlUrl = optString("html_url")
     )
 
