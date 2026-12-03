@@ -549,21 +549,6 @@ private fun PocketForgeApp() {
                         .padding(start = 12.dp, end = 4.dp, top = 4.dp, bottom = 4.dp),
                     verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                 ) {
-                    Text("Доступ к GitHub", style = MaterialTheme.typography.titleMedium)
-        OutlinedTextField(
-            value = githubToken,
-            onValueChange = onGitHubTokenChange,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("GitHub Personal Access Token") },
-            placeholder = { Text("github_pat_…") },
-            visualTransformation = PasswordVisualTransformation(),
-            singleLine = true
-        )
-        Text(
-            "Токен хранится отдельно от ключа ИИ и шифруется через Android Keystore. Он не передаётся модели. Для чтения репозиториев достаточно read-доступа; права записи будем запрашивать только для соответствующих операций.",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
         val availabilityDot = when (availability.state) {
                         AvailabilityState.AVAILABLE -> "🟢"
                         AvailabilityState.UNAVAILABLE -> "🔴"
