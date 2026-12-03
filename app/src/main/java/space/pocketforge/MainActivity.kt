@@ -815,7 +815,6 @@ private fun PocketForgeApp() {
             }
         )
     }
-}
 
     pendingGitHubProposal?.let { proposal ->
         AlertDialog(
@@ -851,6 +850,8 @@ private fun PocketForgeApp() {
             dismissButton = { TextButton(enabled = !isCreatingGitHubPr, onClick = { pendingPullRequestProposal = null; pendingPullRequestBranch = null; status = "Ветка сохранена на GitHub; создание Pull Request отменено." }) { Text("Не создавать") } }
         )
     }
+
+}
 
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
