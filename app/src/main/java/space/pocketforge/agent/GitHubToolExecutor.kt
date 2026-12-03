@@ -49,8 +49,8 @@ class GitHubToolExecutor(private val token: String, private val client: GitHubCl
                 ToolExecutionResult(tool, path, text.take(MAX_FILE_CHARS))
             }
             "github_search_code" -> {
-                val results = client.searchCode(token, args.optString("query"), fullName.ifBlank { null }, args.optInt("page", 1))
-                ToolExecutionResult(tool, fullName.ifBlank { null },
+                val results = client.searchCode(token, args.optString("query"), fullName.takeIf { it.isNotBlank() }, args.optInt("page", 1))
+                ToolExecutionResult(tool, fullName.takeIf { it.isNotBlank() },
                     results.take(MAX_ITEMS).joinToString("\n") { it.path }.ifBlank { "Совпадений не найдено на этой странице." })
             }
             "github_list_branches" -> {
