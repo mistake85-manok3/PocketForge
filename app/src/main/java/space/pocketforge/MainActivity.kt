@@ -826,10 +826,9 @@ private fun PocketForgeApp() {
                     Text("${proposal.owner}/${proposal.repo} · ${proposal.path}", style = MaterialTheme.typography.titleSmall)
                     Text("Базовая ветка: ${proposal.baseBranch}. Будет создана отдельная ветка PocketForge; основная ветка не изменится.")
                     Text("Было:", style = MaterialTheme.typography.labelLarge)
-                    Text(proposal.originalContent.take(5000).ifBlank { "(пустой файл)" }, style = MaterialTheme.typography.bodySmall)
+                    Text(proposal.originalContent.ifBlank { "(пустой файл)" }, style = MaterialTheme.typography.bodySmall)
                     Text("Станет:", style = MaterialTheme.typography.labelLarge)
-                    Text(proposal.content.take(5000).ifBlank { "(пустой файл)" }, style = MaterialTheme.typography.bodySmall)
-                    if (proposal.originalContent.length > 5000 || proposal.content.length > 5000) Text("Показаны первые 5000 символов каждой версии.", style = MaterialTheme.typography.labelSmall)
+                    Text(proposal.content.ifBlank { "(пустой файл)" }, style = MaterialTheme.typography.bodySmall)
                     Text("Коммит: ${proposal.commitMessage}. Запись произойдёт только после подтверждения.", style = MaterialTheme.typography.bodySmall)
                 }
             },
