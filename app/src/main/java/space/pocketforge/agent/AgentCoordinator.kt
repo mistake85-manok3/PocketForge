@@ -82,7 +82,7 @@ class AgentCoordinator(
             if (command.optString("type") == "final") {
                 return AgentRunResult(command.optString("answer", raw).trim(), usedFiles.toList(), actions, proposals.values.toList(), githubProposals.values.toList())
             }
-            if (command.optString("type") != "tool_call") return AgentRunResult(raw.trim(), usedFiles.toList(), actions, proposals.values.toList())
+            if (command.optString("type") != "tool_call") return AgentRunResult(raw.trim(), usedFiles.toList(), actions, proposals.values.toList(), githubProposals.values.toList())
 
             if (step >= MAX_TOOL_CALLS) {
                 history += ChatTurn("assistant", raw)
