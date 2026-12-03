@@ -571,19 +571,31 @@ private fun PocketForgeApp() {
             modifier = Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding().padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                verticalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                Column {
-                    Text("PocketForge", style = MaterialTheme.typography.headlineSmall)
-                    Text("Облачный ИИ-помощник", style = MaterialTheme.typography.bodySmall)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
+                    Column {
+                        Text("PocketForge", style = MaterialTheme.typography.headlineSmall)
+                        Text("Облачный ИИ-помощник", style = MaterialTheme.typography.bodySmall)
+                    }
+                    TextButton(onClick = { showSettings = true }) {
+                        Text("⚙", style = MaterialTheme.typography.titleLarge)
+                    }
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                ) {
                     TextButton(onClick = { showChats = true }) { Text("Чаты") }
                     TextButton(onClick = { showWorkspace = true }) { Text("Проект") }
                     TextButton(onClick = { installedExtensions = extensionManager.scanInstalled(); showExtensions = true }) { Text("Плагины") }
-                    TextButton(onClick = { showSettings = true }) { Text("⚙", style = MaterialTheme.typography.titleLarge) }
                 }
             }
 
