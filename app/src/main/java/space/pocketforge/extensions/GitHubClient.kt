@@ -39,8 +39,26 @@ data class GitHubCommit(
     val url: String
 )
 
+data class GitHubFileSnapshot(
+    val path: String,
+    val content: String,
+    val blobSha: String,
+    val branch: String
+)
+
+data class GitHubWriteResult(
+    val commitSha: String,
+    val contentSha: String
+)
+
+data class GitHubPullRequestResult(
+    val number: Int,
+    val url: String,
+    val title: String
+)
+
 /**
- * Только чтение GitHub REST API. Ключ остаётся в приложении и никогда
+ * Чтение и подтверждённая запись через GitHub REST API. Ключ остаётся в приложении и никогда
  * не включается в аргументы/результаты инструментов, передаваемые модели.
  */
 class GitHubClient {
