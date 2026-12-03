@@ -90,7 +90,7 @@ class AgentCoordinator(
                 val finalRaw = if (protocol == "anthropic") anthropic.complete(baseUrl, apiKey, model, history)
                     else openAi.complete(baseUrl, apiKey, model, history)
                 val finalCommand = parseCommand(finalRaw)
-                return AgentRunResult(finalCommand?.optString("answer")?.takeIf { it.isNotBlank() } ?: finalRaw.trim(), usedFiles.toList(), actions, proposals.values.toList())
+                return AgentRunResult(finalCommand?.optString("answer")?.takeIf { it.isNotBlank() } ?: finalRaw.trim(), usedFiles.toList(), actions, proposals.values.toList(), githubProposals.values.toList())
             }
 
             val toolName = command.optString("tool")
@@ -108,6 +108,7 @@ class AgentCoordinator(
                     if (!githubReadEnabled || "github.changes" !in enabledSkillIds) {
                         throw IOException("Включи навыки github.repository и github.changes для этого чата.")
                     }
+                    if (githubProposals.isNotEmpty()) throw IOException("За один запрос можно подготовить изменение только одного файла.")
                     val proposal = githubTools.prepareFileChange(arguments)
                     githubProposals[proposal.path] = proposal
                     ToolExecutionResult(toolName, proposal.path,
