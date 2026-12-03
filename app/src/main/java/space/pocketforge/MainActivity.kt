@@ -668,7 +668,7 @@ private fun PocketForgeApp() {
                                                         )
                                                 }
                                             } else null
-                                        val result = AgentCoordinator(context, rootUri, client, anthropicClient, applier, enabledSkillIds).run(
+                                        val result = AgentCoordinator(context, rootUri, client, anthropicClient, applier, enabledSkillIds, githubToken).run(
                                             protocol = protocol,
                                             baseUrl = baseUrl,
                                             apiKey = apiKey,
